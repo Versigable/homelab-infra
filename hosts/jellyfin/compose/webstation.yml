@@ -114,16 +114,26 @@ x-webstation: &webstation
   restart: unless-stopped
   shm_size: "1gb"
   # Memory cap so one runaway game can't starve the other two sessions or
-  # Jellyfin (jf has 16 GiB); a real xemu or Azahar session peaked at 1.86 GiB,
-  # Selkies included. CPU is bounded by each instance's own cpuset below (4 of
-  # jf's 12 vCPUs) instead of a CFS quota.
-  mem_limit: 3g
+  # Jellyfin (jf has 16 GiB). A real xemu or Azahar session peaked at 1.86 GiB,
+  # Selkies included, under the old 3g. Raised to 5g on 2026-11-28 for Wii U
+  # (Cemu):
+  # - MK8 at its title screen on jf 3 peaked at 2.80 GiB;
+  # - BotW on the Forge holds 2.9 GiB of Cemu RSS, plus ~0.8 GiB for Selkies,
+  #   labwc, Xwayland and pulseaudio.
+  # Three caps of 5g overcommit jf on purpose (MetaVersig's call). Cemu sessions
+  # on all three at once are the case to watch. CPU is bounded by each
+  # instance's own cpuset below (4 of jf's 12 vCPUs) instead of a CFS quota.
+  mem_limit: 5g
+  # If jf as a whole runs out, the kernel should kill a game, not Jellyfin,
+  # qBittorrent or dockerd. Each container's own cap still applies first.
+  oom_score_adj: 500
   # No swap (memory.swap.max 0). qBittorrent's ~11 GiB of torrent page cache, and
   # ROM-ingest chdman runs on jf (11-13 GiB peaks), keep jf at its reclaim
   # watermarks, and with MGLRU even swappiness 10 swapped out ~400 MB of a running
   # xemu plus part of Selkies and labwc (2026-10-12), which came back from disk at
   # the next launch. Peak use is ~1.9 GiB with what was in swap, under the cap.
-  memswap_limit: 3g
+  # Keep equal to mem_limit.
+  memswap_limit: 5g
   logging:
     driver: json-file
     options:
