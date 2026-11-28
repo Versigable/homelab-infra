@@ -9,6 +9,7 @@ set -euo pipefail
 #   deploy.sh wiki     — Deploy only Wiki.js
 #   deploy.sh n8n      — Deploy only N8N
 #   deploy.sh homepage — Deploy only Homepage (the operators' hub)
+#   deploy.sh scorekeeper — Deploy only Scorekeeper (static scoreboard page)
 # ============================================================
 
 # -------- Colors / logging --------
@@ -32,7 +33,7 @@ require_cmd() {
 # -------- Target selection --------
 TARGET="${1:-all}"
 
-VALID_TARGETS="all wiki n8n romm browsergames couchdb kreoly-dev homepage"
+VALID_TARGETS="all wiki n8n romm browsergames couchdb kreoly-dev homepage scorekeeper"
 if ! echo "$VALID_TARGETS" | grep -qw "$TARGET"; then
   die "Invalid target: '$TARGET'. Valid targets: ${VALID_TARGETS}"
 fi
@@ -281,6 +282,14 @@ deploy_if_target "homepage" "Homepage (hub)" \
   "/home/homepage/homepage-hub" \
   "/home/homepage" \
   "hosts/servicehub/config/homepage"
+
+deploy_if_target "scorekeeper" "Scorekeeper" \
+  "hosts/servicehub/compose/scorekeeper.yml" \
+  "hosts/servicehub/secrets/scorekeeper.env.sops" \
+  "/home/scorekeeper/scorekeeper-hub/compose" \
+  "/home/scorekeeper/scorekeeper-hub" \
+  "/home/scorekeeper" \
+  "hosts/servicehub/config/scorekeeper"
 
 # ============================================================
 # Summary

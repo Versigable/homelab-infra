@@ -1,0 +1,48 @@
+name: scorekeeper
+
+# Scorekeeper: a voice-driven scoreboard for card and board games, at
+# score.ninjaprivacy.org. A static page (index.html, app.js, parser.js) with
+# no backend: scores live in each browser's localStorage, and speech-to-text
+# is the browser's own service, so nothing a player says or scores reaches
+# this host.
+#
+# Routing: Traefik (10.0.2.5) -> http://10.0.1.5:3004 -> container :8080.
+# Public on purpose (no authentik-forward on the route), so friends can open
+# it without an account. The container serves three read-only files and has
+# nothing else to give away.
+#
+# The files live in git at hosts/servicehub/config/scorekeeper/ and deploy.sh
+# copies them to ../config, mounted read-only as the web root. nginx reads
+# them per request, so a file-only change needs no restart.
+
+services:
+  scorekeeper:
+    # Runs as the image's unprivileged user (uid 101) and listens on 8080.
+    image: nginxinc/nginx-unprivileged:1.30.6-alpine
+    container_name: scorekeeper
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ}
+    volumes:
+      - ../config:/usr/share/nginx/html:ro
+    ports:
+      # Published on the ServiceHub LAN IP for Traefik to reach.
+      - "10.0.1.5:3004:8080"
+    read_only: true
+    tmpfs:
+      # nginx keeps its pid file and temp files here.
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks: [scorekeeper-net1]
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  scorekeeper-net1:
+    driver: bridge
