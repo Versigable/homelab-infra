@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#11151c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Scorekeeper</title>
+<style>
+  :root {
+    --bg: #11151c; --panel: #1b222d; --panel2: #242d3b; --text: #eef2f7; --muted: #8b98ab;
+    --accent: #4cc38a; --warn: #f0b35a; --bad: #ef6b6b; --line: #2f3a4b;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex; flex-direction: column; overscroll-behavior: none;
+  }
+  button { font: inherit; color: inherit; border: 0; border-radius: 12px; background: var(--panel2); cursor: pointer; }
+  button:active { filter: brightness(1.25); }
+  input[type=text] {
+    font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px 12px; width: 100%; min-width: 0;
+  }
+
+  header { display: flex; align-items: center; gap: 10px; padding: 12px 14px 6px; }
+  header h1 { font-size: 18px; margin: 0; flex: 1; letter-spacing: .02em; }
+  header button { padding: 8px 12px; font-size: 14px; }
+
+  #status { padding: 4px 14px 10px; min-height: 52px; }
+  #micState { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+  #dot { width: 10px; height: 10px; border-radius: 50%; background: var(--line); flex: none; }
+  #dot.wake { background: var(--warn); }
+  #dot.live { background: var(--accent); box-shadow: 0 0 0 5px rgba(76,195,138,.2); }
+  #lastLine { font-size: 15px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #lastLine.bad { color: var(--bad); }
+  #lastLine.heard { color: var(--muted); font-style: italic; }
+
+  #pick { margin: 0 14px 10px; padding: 12px; background: var(--panel); border: 1px solid var(--warn); border-radius: 14px; }
+  #pick[hidden] { display: none; }
+  #pick p { margin: 0 0 8px; font-size: 14px; }
+  #pick .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  #pick button { padding: 9px 14px; }
+  #pick button.new { background: transparent; border: 1px dashed var(--line); color: var(--muted); }
+
+  main { flex: 1; overflow-y: auto; padding: 0 14px 14px; }
+  #board { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .card { background: var(--panel); border-radius: 16px; padding: 12px; text-align: center; border: 2px solid transparent; transition: border-color .6s; }
+  .card.flash { border-color: var(--accent); transition: none; }
+  .card.lead .score { color: var(--accent); }
+  .card .name { font-size: 15px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card .score { font-size: 46px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; background: none; display: block; width: 100%; padding: 0; }
+  .card .row { display: flex; gap: 8px; margin-top: 6px; }
+  .card .row button { flex: 1; padding: 8px 0; font-size: 20px; }
+  .card.add { display: flex; align-items: center; justify-content: center; min-height: 132px; border: 2px dashed var(--line); background: transparent; color: var(--muted); font-size: 15px; }
+  #empty { color: var(--muted); text-align: center; padding: 28px 10px 16px; font-size: 15px; }
+
+  footer { display: flex; gap: 10px; padding: 10px 14px calc(12px + env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line); }
+  footer button { padding: 0 12px; height: 68px; font-size: 14px; flex: none; width: 76px; }
+  #ptt { flex: 1; width: auto; font-size: 18px; font-weight: 600; background: #2c5f8d; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #ptt.held { background: var(--accent); color: #06220f; }
+  #ptt:disabled, #wakeBtn:disabled { opacity: .4; }
+  #wakeBtn.on { background: var(--warn); color: #2a1c00; }
+
+  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 16px; width: min(520px, 94vw); max-height: 88vh; padding: 16px; }
+  dialog::backdrop { background: rgba(0,0,0,.6); }
+  dialog h2 { margin: 0 0 12px; font-size: 18px; }
+  dialog h3 { margin: 18px 0 8px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  dialog .line { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+  dialog .line button { padding: 10px 14px; flex: none; }
+  dialog label.check { display: flex; gap: 10px; align-items: center; margin: 8px 0; }
+  dialog input[type=checkbox] { width: 20px; height: 20px; }
+  dialog ul { list-style: none; margin: 0; padding: 0; }
+  dialog li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  dialog li span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  dialog li button { padding: 6px 10px; font-size: 13px; }
+  dialog .danger { color: var(--bad); }
+  dialog .hint { color: var(--muted); font-size: 13px; margin: 4px 0 0; }
+  dialog code { background: var(--bg); padding: 1px 6px; border-radius: 6px; }
+  dialog .close { width: 100%; padding: 12px; margin-top: 16px; background: var(--panel2); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Scorekeeper</h1>
+  <button id="helpBtn" type="button">Menu</button>
+</header>
+
+<div id="status">
+  <div id="micState"><span id="dot"></span><span id="micText">Mic off</span></div>
+  <div id="lastLine"></div>
+</div>
+
+<div id="pick" hidden>
+  <p id="pickText"></p>
+  <div class="chips" id="pickChips"></div>
+</div>
+
+<main>
+  <div id="empty" hidden>No players yet. Tap “+ Player”, or say “add player Mike”.</div>
+  <div id="board"></div>
+</main>
+
+<footer>
+  <button id="undoBtn" type="button">Undo</button>
+  <button id="ptt" type="button">Hold to talk</button>
+  <button id="wakeBtn" type="button">Wake word</button>
+</footer>
+
+<dialog id="menu">
+  <h2>Scorekeeper</h2>
+
+  <h3>Say things like</h3>
+  <p class="hint">
+    <code>add 5 to Mike's score</code> · <code>subtract 3 from Sarah's score</code> ·
+    <code>set Mike to 20</code> · <code>undo</code> · <code>read the scores</code> ·
+    <code>add player Dave</code> · <code>reset the scores</code>
+  </p>
+  <p class="hint">Hold the big button while you speak, or turn on Wake word and start with the wake word.
+    Changes apply straight away; say or tap Undo to reverse one.</p>
+
+  <h3>Type a command</h3>
+  <form class="line" id="typeForm">
+    <input type="text" id="typeInput" placeholder="add 5 to Mike" autocomplete="off" autocapitalize="off">
+    <button type="submit">Go</button>
+  </form>
+
+  <h3>Voice</h3>
+  <div class="line">
+    <span style="flex:none">Wake word</span>
+    <input type="text" id="wakeInput" autocomplete="off" autocapitalize="off">
+  </div>
+  <label class="check"><input type="checkbox" id="speakBox"> Speak the new score out loud</label>
+  <p class="hint" id="supportNote"></p>
+
+  <h3>Players</h3>
+  <form class="line" id="addForm">
+    <input type="text" id="addInput" placeholder="New player name" autocomplete="off">
+    <button type="submit">Add</button>
+  </form>
+  <ul id="playerList"></ul>
+
+  <h3>History</h3>
+  <ul id="historyList"></ul>
+
+  <h3>Game</h3>
+  <div class="line">
+    <button type="button" id="resetBtn">Reset scores to 0</button>
+    <button type="button" id="clearBtn" class="danger">Remove all players</button>
+  </div>
+
+  <button type="button" class="close" id="closeBtn">Close</button>
+</dialog>
+
+<script src="parser.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

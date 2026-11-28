@@ -1,0 +1,23 @@
+# Scorekeeper: a voice-driven scoreboard for game nights (ServiceHub,
+# hosts/servicehub/compose/scorekeeper.yml).
+#
+# DELIBERATELY NOT behind authentik-forward (MetaVersig, 2026-11-28): friends
+# open it on their phones without an account. It is a static page with no
+# backend and no stored data; scores stay in each browser. To gate it later,
+# add `middlewares: [authentik-forward]` to the router, and give it its own
+# Authentik provider if non-operators should get in (the wildcard gate admits
+# operators only).
+http:
+  routers:
+    scorekeeper-router:
+      rule: "Host(`score.ninjaprivacy.org`)"
+      service: scorekeeper-svc
+      entrypoints: [websecure]
+      tls: {}
+
+  services:
+    scorekeeper-svc:
+      loadbalancer:
+        servers:
+          - url: http://10.0.1.5:3004
+        passHostHeader: true

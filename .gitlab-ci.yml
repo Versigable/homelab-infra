@@ -127,6 +127,18 @@ deploy-homepage:
         - hosts/servicehub/config/homepage/*
         - hosts/servicehub/scripts/deploy.sh
 
+deploy-scorekeeper:
+  extends: .servicehub-deploy
+  variables:
+    SERVICE_KEY: scorekeeper
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      changes:
+        - hosts/servicehub/compose/scorekeeper.yml
+        - hosts/servicehub/secrets/scorekeeper.env.sops
+        - hosts/servicehub/config/scorekeeper/*
+        - hosts/servicehub/scripts/deploy.sh
+
 
 # ============================================================
 # GamingHub — Per-Game Deploy Jobs
