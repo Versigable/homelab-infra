@@ -1286,8 +1286,9 @@ class Slackd:
 
     def poll_plays(self):
         """The sessions the owner played, from the hub. One the desk hasn't met gets a playtest
-        note drafted once its transcript is there. The first answer ever only marks what's
-        listed as met: no drafts for sessions from before this was switched on."""
+        note drafted once its transcript is there. The first answer ever marks what ended a
+        while ago as met: no drafts for sessions from before this was switched on, but for one
+        so new that its transcript could still be on its way."""
         if not self.hub or not self.s.get("play_notes", True):
             return
         if not self.desk_signed_in():
@@ -1313,8 +1314,10 @@ class Slackd:
             if not isinstance(sid, str) or not watch.SID_RE.match(sid) or sid in (self.plays or {}):
                 continue
             if first:
-                self.set_play(sid, state="before")
-                continue
+                ago = plays.ended_ago(s, time.time())
+                if ago is None or ago >= plays.WAIT_HOURS * 3600:
+                    self.set_play(sid, state="before")
+                    continue
             what = plays.decide(s, time.time())
             if what == "wait":
                 continue
@@ -1330,7 +1333,8 @@ class Slackd:
             with self.lock:
                 self.plays = self.plays or {}
                 self.save("plays")
-            log(f"plays: {len(self.plays)} earlier sessions marked as met; notes are drafted from the next one on")
+            before = sum(1 for r in self.plays.values() if r.get("state") == "before")
+            log(f"plays: {before} earlier sessions marked as met; notes are drafted from the newer ones on")
 
     def desk_signed_in(self):
         """Is the desk user signed in to Claude? A turn nobody asked for isn't started on a desk
