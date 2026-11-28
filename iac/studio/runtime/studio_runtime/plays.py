@@ -182,7 +182,9 @@ def auto_prompt(p, owner):
         f"\"moment → what happened → what should happen\", in {owner}'s own meaning. Keep what they said they liked. "
         "Don't add opinions they didn't voice.",
         f"3. After each line that has a moment, put its link: {page}?t=<seconds> (the text gives each line's seconds).",
-        "4. Where you can't tell what was said or meant, say so in that line instead of guessing.",
+        "4. The speech model doesn't know the game's words. When a word in the text looks misheard, read it as the "
+        f"nearest name the brain has for this game (`Games/{p['game']}/`, and its glossary if it has one) and write "
+        "the right word. Where you can't tell what was said or meant, say so in that line instead of guessing.",
         "5. That's all this turn does. Don't write the note or anything else into the brain, and don't file, edit or "
         "propose anything in GitLab (those tools are closed in a turn nobody asked for).",
         "",
