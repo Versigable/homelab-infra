@@ -110,9 +110,10 @@
   when: item.owner != 'desk' or studio_cell_desk_ready
 
 # What was said in a huddle, as Slack's notes and transcript, for the desk's filing turn to
-# read, and the pictures in the Slack threads it's in: beside the brain copy, so none of it
-# reaches the brain except what the desk writes. studio-slackd writes them (root); desk only reads.
-- name: The huddles and thread pictures the desk reads
+# read, the pictures in the Slack threads it's in, and the play sessions its person played:
+# beside the brain copy, so none of it reaches the brain except what the desk writes.
+# studio-slackd writes them (root); desk only reads, but for its own pictures of a recording.
+- name: The huddles, thread pictures and play sessions the desk reads
   ansible.builtin.file:
     path: "{{ item }}"
     state: directory
@@ -122,6 +123,7 @@
   loop:
     - "{{ studio_cell_desk_huddles_dir }}"
     - "{{ studio_cell_desk_threads_dir }}"
+    - "{{ studio_cell_desk_plays_dir }}"
   when: studio_cell_desk_ready
 
 # Claude Code keeps a project's memory in ~/.claude/projects/<dir>/memory: here, the person's desk
@@ -239,6 +241,8 @@
     - {user: unity, path: "{{ studio_cell_desk_huddles_dir }}"}
     - {user: agent, path: "{{ studio_cell_desk_threads_dir }}"}
     - {user: unity, path: "{{ studio_cell_desk_threads_dir }}"}
+    - {user: agent, path: "{{ studio_cell_desk_plays_dir }}"}
+    - {user: unity, path: "{{ studio_cell_desk_plays_dir }}"}
     - {user: desk, path: /etc/studio/slack/app-token}
     - {user: desk, path: /etc/studio/slack/gitlab-token}
     - {user: desk, path: /etc/studio/gitlab-token}

@@ -160,6 +160,14 @@ studio_cell_desk_account: ""
 #     that turn, so it can read GitLab but not write to it; buttons under its reply, the
 #     person's to press, carry on from there. What was said is saved for the desk beside the
 #     brain copy (studio_cell_desk_huddles_dir), never in it.
+#   - playtest notes draft themselves (vault notes/playtest-notes-plan): once a minute the desk
+#     asks the hub which sessions its person played. A new one with a transcript (they played
+#     with the microphone on) starts a turn nobody asked for in their direct messages: the desk
+#     reads what was said, looks at moments of the recording (session_look: ffmpeg as desk in a
+#     unit of its own), and drafts a playtest note as its reply. Buttons under the draft, the
+#     person's to press, keep the note in the brain and turn it into work. The session's files
+#     are fetched beside the brain copy (studio_cell_desk_plays_dir), never in it. play_notes
+#     switches it off.
 # Set in host_vars: studio_cell_slack_owner, studio_cell_slack_bot. Its secrets come from the
 # control node's environment (iac.sh exports the secrets env file):
 #   SLACK_BOT_TOKEN_<OWNER>, SLACK_APP_TOKEN_<OWNER>   the Slack app's bot and app-level tokens
@@ -181,6 +189,7 @@ studio_cell_slack:
   ping_ready: true
   morning_hour: 9
   huddles: true
+  play_notes: true
   # The reaction that files a message as an idea when the person puts it on one (:bulb:).
   idea_reaction: bulb
   desk_owners: "{{ groups['studio_cell'] | map('extract', hostvars, 'studio_cell_slack_owner') | select | list | sort }}"
@@ -206,12 +215,16 @@ studio_cell_desk_huddles_dir: "{{ studio_cell_desk_brain.dir | dirname }}/huddle
 # Pictures from the Slack thread a turn is in, saved by studio-slackd for desk to look at
 # (slack_thread, and what's new in the thread on each turn); like the huddles, never in the brain.
 studio_cell_desk_threads_dir: "{{ studio_cell_desk_brain.dir | dirname }}/threads"
+# The play sessions the person played, for the turn that drafts a playtest note from one: what was
+# said as text, the recording, and the pictures desk has cut from it. Like the huddles, never in the brain.
+studio_cell_desk_plays_dir: "{{ studio_cell_desk_brain.dir | dirname }}/plays"
 studio_cell_claude_desk_settings:
   permissions:
     allow:
       - "Read(/{{ studio_cell_desk_brain.dir }}/**)"
       - "Read(/{{ studio_cell_desk_huddles_dir }}/**)"
       - "Read(/{{ studio_cell_desk_threads_dir }}/**)"
+      - "Read(/{{ studio_cell_desk_plays_dir }}/**)"
       - "Edit(/{{ studio_cell_desk_brain.dir }}/**)"
       - "Read(/{{ studio_cell_desk_claude_project }}/memory/**)"
       - "Edit(/{{ studio_cell_desk_claude_project }}/memory/**)"

@@ -26,6 +26,10 @@ ends, uploads the recording, the player log and the Studio Kit's timeline, then 
 its sync. An ended session's page plays the recording to anyone on the portal, with the
 timeline's events as links into it. Session files are kept session_days, then removed.
 
+Playtest notes (vault notes/playtest-notes-plan): a cell may also list the sessions its own
+person played (GET /v1/played) and download their files, whichever cell built what they
+played. Their desk drafts a playtest note from what they said; they saw and said all of it.
+
 Prototypes (vault notes/prototype-lane-plan): a cell's `prototype` job publishes a mechanic as
 one HTML file with everything inside it. The file is an object in the depot; POST
 /v1/prototypes names it (game, issue, revision, a note) and it becomes that issue's next
@@ -120,6 +124,7 @@ COLUMNS = {"builds": [("catalog", "TEXT")],
 SESSION_FILES = ("recording", "log", "timeline", "voice", "transcript")
 ACTIVE = ("requested", "starting", "live")
 COLLECT_WAIT = dt.timedelta(seconds=120)   # a play is reported without its tweaks after this
+PLAYED_DAYS, PLAYED_MAX = 7, 30            # what /v1/played lists: a person's sessions of the last days
 
 
 def now():
@@ -553,22 +558,38 @@ class Broker:
             args.append(mr)
         with self.depot.db() as db:
             rows = db.execute(sql + " ORDER BY at DESC LIMIT 50", args).fetchall()
-        out = []
-        for s in rows:
-            p = {k: s[k] for k in ("id", "game", "revision", "project_id", "mr_iid", "person", "viewer_seconds", "at",
-                                   "ended_at", "end_reason", "recording", "recording_seconds", "recording_start",
-                                   "log", "timeline", "voice", "voice_start", "transcript")}
-            p["open"] = s["open_target"] or "game"
-            p["tweaks"] = json.loads(s["tweaks"]) if s["tweaks"] else None
-            p["note"] = s["files_note"]
-            out.append(p)
-        return out
+        return [self.session_row(s) for s in rows]
 
-    def session_file_of(self, cell, sha):
-        """Is this object a file of a session of one of the cell's builds?"""
+    @staticmethod
+    def session_row(s):
+        """An ended session with its files, as a cell is told of it."""
+        p = {k: s[k] for k in ("id", "game", "revision", "project_id", "mr_iid", "person", "viewer_seconds", "at",
+                               "ended_at", "end_reason", "recording", "recording_seconds", "recording_start",
+                               "log", "timeline", "voice", "voice_start", "transcript")}
+        p["open"] = s["open_target"] or "game"
+        p["tweaks"] = json.loads(s["tweaks"]) if s["tweaks"] else None
+        p["note"] = s["files_note"]
+        return p
+
+    def played_by(self, person):
+        """The sessions this person played and watched in the last days, newest first, with
+        their files and whose build each was: what the person's own desk drafts a playtest
+        note from. Whichever cell built it, they saw and said all of it themselves."""
+        since = iso(now() - dt.timedelta(days=PLAYED_DAYS))
         with self.depot.db() as db:
-            return bool(db.execute("SELECT 1 FROM sessions WHERE cell=? AND (recording=? OR log=? OR timeline=? OR voice=? "
-                                   "OR transcript=?) LIMIT 1", (cell, sha, sha, sha, sha, sha)).fetchone())
+            rows = db.execute("SELECT * FROM sessions WHERE person=? AND state='ended' AND viewer_seconds > 0 "
+                              "AND at >= ? ORDER BY at DESC LIMIT ?", (person, since, PLAYED_MAX)).fetchall()
+        return [dict(self.session_row(s), cell=s["cell"]) for s in rows]
+
+    def session_file_of(self, cell, sha, person=None):
+        """Is this object a file of a session of one of the cell's builds, or (given the cell's
+        person) of a session that person played?"""
+        whose, args = "cell=?", [cell]
+        if person:
+            whose, args = "(cell=? OR person=?)", [cell, person]
+        with self.depot.db() as db:
+            return bool(db.execute(f"SELECT 1 FROM sessions WHERE {whose} AND (recording=? OR log=? OR timeline=? OR "
+                                   "voice=? OR transcript=?) LIMIT 1", (*args, sha, sha, sha, sha, sha)).fetchone())
 
     def reported(self, sid, cell):
         with self.depot.db() as db:
@@ -658,10 +679,17 @@ class ApiHandler(http.server.BaseHTTPRequestHandler):
                 if not NAME_RE.match(game) or (mr is not None and not mr.isdigit()):
                     raise BadRequest("needs game, and mr as a number if given")
                 return self.reply(200, self.server.broker.sessions_of(cn, game, int(mr) if mr is not None else None))
+            if u.path == "/v1/played":
+                if c["kind"] != "cell" or not c.get("owner"):
+                    raise Forbidden("the sessions a person played are listed for that person's cell")
+                return self.reply(200, self.server.broker.played_by(c["owner"]))
             sha = self.object_sha()
-            # The Forge downloads builds. A cell downloads only the files of sessions of its own builds.
-            if c["kind"] != "forge" and not (c["kind"] == "cell" and self.server.broker.session_file_of(cn, sha)):
-                raise Forbidden("only the Forge downloads objects, and a cell its own builds' session files")
+            # The Forge downloads builds. A cell downloads only the files of sessions of its own
+            # builds, and of sessions its own person played.
+            if c["kind"] != "forge" and not (c["kind"] == "cell"
+                                             and self.server.broker.session_file_of(cn, sha, c.get("owner"))):
+                raise Forbidden("only the Forge downloads objects, and a cell the files of its own builds' sessions "
+                                "and of the sessions its person played")
             if not depot.has(sha):
                 return self.reply(404, {"error": "no such object"})
             p = depot.path(sha)

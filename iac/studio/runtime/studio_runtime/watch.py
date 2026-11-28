@@ -10,12 +10,18 @@ session's files from the depot into /srv/studio/_watch/<game>/<session>/, which 
 and can't write, and builds the text. The `studio` CLI, as the caller and inside its sandbox,
 cuts the pictures with ffmpeg into the worktree's Logs/watch/ (git-ignored): no root process
 ever decodes a video that a build produced.
+
+The person's desk looks at the sessions its person played the same way (vault
+notes/playtest-notes-plan): studio-slackd fetches the files into a folder beside the brain copy
+and has the pictures cut by `python3 -m studio_runtime.watch`, run as desk in a unit of its own.
 """
 
 import datetime as dt
+import json
 import os
 import re
 import subprocess
+import sys
 import time
 
 from . import common
@@ -28,6 +34,8 @@ KEEP_DAYS = 7
 LOG_LINE = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?)Z\|[^|]*\|(.*)$")
 # Whole words: Unity lists its GL extensions on one line, GL_KHR_no_error among them.
 NOTEWORTHY = re.compile(r"\b(errors?|\w*exception|warnings?|failed|assert\w*|crash\w*|out of memory)\b", re.I)
+# What the play container itself always logs, whatever the game does: not the game's to answer for.
+NOT_THE_GAME = re.compile(r"Failed to connect to system scope bus")
 MAX_MOMENTS, MAX_LINE = 200, 300
 FONTS = ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
 MAX_FRAMES, STRIP_COLUMNS = 16, 4
@@ -56,7 +64,7 @@ def log_moments(raw, start):
     for line in raw.decode("utf-8", errors="replace").splitlines():
         m = LOG_LINE.match(line)
         text = m.group(2) if m else line
-        if not NOTEWORTHY.search(text):
+        if not NOTEWORTHY.search(text) or NOT_THE_GAME.search(text):
             continue
         at = None
         if m and start:
@@ -105,19 +113,26 @@ def summary(s):
             **({"note": s["note"]} if s.get("note") else {})}
 
 
-def fetch(hub, s, group, out=None):
+FILES = (("recording", "recording.mp4"), ("log", "player.log"), ("timeline", "timeline.jsonl"),
+         ("voice", "voice.ogg"), ("transcript", "transcript.json"))
+
+
+def fetch(hub, s, group, out=None, dest=None, keys=None):
     """The session's files from the depot into WATCH_ROOT/<game>/<id>/, once each (a file is
     kept under its object's name, so a finished download is never fetched again). Root owns
     them; the work group reads them. `out` hears once if anything has to be downloaded.
-    Returns {"recording": path, "log": path, "timeline": path, "voice": path}."""
-    d = os.path.join(WATCH_ROOT, s["game"], s["id"])
+    Returns {"recording": path, "log": path, "timeline": path, "voice": path}.
+    With dest, into that folder instead (its parent is the caller's to own), and with keys,
+    only those files."""
+    d = dest or os.path.join(WATCH_ROOT, s["game"], s["id"])
     os.makedirs(d, mode=0o750, exist_ok=True)
-    for p in (WATCH_ROOT, os.path.dirname(d), d):
+    for p in (d,) if dest else (WATCH_ROOT, os.path.dirname(d), d):
         os.chown(p, 0, group)
         os.chmod(p, 0o750)
     paths = {}
-    for key, name in (("recording", "recording.mp4"), ("log", "player.log"), ("timeline", "timeline.jsonl"),
-                      ("voice", "voice.ogg"), ("transcript", "transcript.json")):
+    for key, name in FILES:
+        if keys is not None and key not in keys:
+            continue
         sha = s.get(key)
         if not sha or not hubmod.SHA_RE.match(sha):
             continue
@@ -245,3 +260,30 @@ def filmstrip(recording, seconds, start, end, out_dir, frames=8, stamp=None):
     _ffmpeg(["-ss", f"{start:.3f}", "-t", f"{span:.3f}", "-i", recording, "-vf", ",".join(vf), "-frames:v", "1"], out)
     return {"png": out, "from": clock(start), "to": clock(end), "layout": f"{cols} across, {rows} down, in order",
             "frames": [clock(t) for t in times], "times_burned_in": bool(font)}
+
+
+# --- the same pictures, as a command ---------------------------------------------------------
+
+def main(argv=None):
+    """python3 -m studio_runtime.watch frame <recording> <seconds> <at> <out dir>
+    python3 -m studio_runtime.watch strip <recording> <seconds> <from> <to> <frames> <out dir>
+    Cuts the picture as whoever runs it and prints what frame() or filmstrip() return as one
+    line of JSON, or {"error": why}. Times are seconds."""
+    a = list(sys.argv[1:] if argv is None else argv)
+    try:
+        if len(a) == 5 and a[0] == "frame":
+            res = frame(a[1], float(a[2]) or None, float(a[3]), a[4])
+        elif len(a) == 7 and a[0] == "strip":
+            res = filmstrip(a[1], float(a[2]) or None, float(a[3]), float(a[4]), a[6], frames=int(a[5]))
+        else:
+            raise ValueError("usage: frame <recording> <seconds> <at> <out dir> | "
+                             "strip <recording> <seconds> <from> <to> <frames> <out dir>")
+    except (ValueError, RuntimeError, OSError) as e:
+        print(json.dumps({"error": str(e)[:500]}))
+        return 1
+    print(json.dumps(res))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
