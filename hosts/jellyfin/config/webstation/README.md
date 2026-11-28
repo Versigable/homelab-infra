@@ -41,8 +41,10 @@ One webstation runs one game session, so there are three, to let three games str
 | 2 | `romm-webstation-2` | `config-2` | 4-7 | `http://10.0.1.8:3020` | `/streaming-2` |
 | 3 | `romm-webstation-3` | `config-3` | 8-11 | `http://10.0.1.8:3030` | `/streaming-3` |
 
-Each runs on its own 4 of jf's 12 vCPUs (a cpuset, not a CFS quota) and is capped at 3 GiB
-(jf has 16 GiB); all three share the 3060 Ti. The cpusets keep an emulator's hot thread from
+Each runs on its own 4 of jf's 12 vCPUs (a cpuset, not a CFS quota) and is capped at 5 GiB
+(3 GiB until 2026-11-28, raised for Wii U/Cemu; jf has 16 GiB, so the three caps overcommit it
+on purpose); all three share the 3060 Ti. `oom_score_adj: 500` makes a game, not Jellyfin, the
+kernel's first pick if jf as a whole runs out of memory. The cpusets keep an emulator's hot thread from
 being bounced across all 12 vCPUs, which cost xemu about 8% of its CPU time. On phoenix, jf
 is pinned to the faster CCD (`qm` affinity `0-7,16-23`), which lives in the Proxmox config,
 not here.
