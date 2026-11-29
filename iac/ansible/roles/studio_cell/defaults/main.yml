@@ -132,6 +132,14 @@ studio_cell_unity_editor_dir: "/opt/unity/{{ studio_cell_unity_editor_version }}
 # Submit: below); the claim note says it came through the desk.
 studio_cell_desk_account: ""
 
+# Agents the person lets approve for them (vault decision 2026-11-29, an agent may approve on
+# its person's cell): GitLab username -> the name the claim note gives it. Its agent-request
+# counts as the person's, like the desk account's, and the agent sets it only when the person
+# asks it to. Set in host_vars, on the person's own cell only. A group or project access
+# token's account is a bot user of its own: rotate such a token rather than make a new one,
+# or the username changes and the approvals stop counting.
+studio_cell_agent_approvers: {}
+
 # The Slack desk (vault decision 2026-11-15, "studio chat is Slack, with each person's desk
 # always on there"; tasks/slack.yml). The person's desk, always on in the studio's Slack
 # (Kaneric Fundustries) as their own bot, run by studio-slackd on this cell:
@@ -237,8 +245,8 @@ studio_cell_claude_desk_settings:
       - "Edit(/{{ studio_cell_desk_brain.dir }}/.claude/**)"
 
 # studio-agentd (the runtime): whose agent-request labels this cell takes as approvals (until
-# the member register, step 6: the person's GitLab account and their desk account), and its
-# jobs' limits.
+# the member register, step 6: the person's GitLab account, their desk account and the agents
+# they named), and its jobs' limits.
 #   ceilings: a job doesn't start when the vendor's last known usage is at or above these
 #   (decision 2026-10-17: queued work never spends credits or extra usage).
 # A job's unit sees agent's whole home (its AI tools and sign-ins, nothing else); the rest of
@@ -246,8 +254,10 @@ studio_cell_claude_desk_settings:
 # vendor`; decision 2026-11-15): Claude and Codex once agent is signed in, and any agent CLI
 # they add. Claude implements and the next vendor reviews until they change the order.
 studio_cell_agentd:
-  approvers: "{{ [studio_cell_owner] + ([studio_cell_desk_account] if studio_cell_desk_account else []) }}"
+  approvers: "{{ [studio_cell_owner] + ([studio_cell_desk_account] if studio_cell_desk_account else [])
+                + (studio_cell_agent_approvers | list) }}"
   desk: "{{ studio_cell_desk_account }}"
+  agents: "{{ studio_cell_agent_approvers }}"
   poll_seconds: 60
   max_jobs: 1
   job_hours: 3

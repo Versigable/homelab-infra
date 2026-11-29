@@ -2,8 +2,9 @@
 
 Root. Every poll it reads the studio group's open issues and MRs labelled agent-request,
 and acts only on approvals by this cell's person: the label event's author must be one of
-the cell's approvers. It claims the item (agent-running, a claim note, a journal entry, so a
-restart never runs a job twice), takes a snapshot of the item as it stood when approved,
+the cell's approvers (the person, their desk account, an agent they named). It claims the
+item (agent-running, a claim note, a journal entry, so a restart never runs a job twice),
+takes a snapshot of the item as it stood when approved,
 and runs the job as a sandboxed transient unit (studio-job-<id>) as agent, in the job's own
 worktree. The job holds one credential, the person's AI sign-in; every GitLab write is the
 daemon's own, as the agent account, after the job:
@@ -301,11 +302,11 @@ class Agentd:
                   if reading["notes"] and kind == "issue" else "")
         self.gl.note(kind, item["project_id"], item["iid"],
                      f"Claimed by `cell-{self.cfg['owner']}`: job `{jid}` ({jkind}, {vendor}). "
-                     f"Approved by @{approval['by']}{self.desk_text(approval)} at {approval['at']}; the job sees "
+                     f"Approved by {self.approved_by(approval, mention=True)} at {approval['at']}; the job sees "
                      "this item as it stood then." + listed)
         log(f"{ref}: claimed as {jid} ({jkind}, {vendor})")
         self.event("claimed", job["item"], job=job,
-                   text=f"{jkind}, approved by {approval['by']}{self.desk_text(approval)}")
+                   text=f"{jkind}, approved by {self.approved_by(approval)}")
         self.start(job)
 
     def reading(self, kind, item, text, approval):
@@ -387,10 +388,16 @@ class Agentd:
             return None
         return t.replace(tzinfo=dt.timezone.utc) if t and t.tzinfo is None else t
 
-    def desk_text(self, approval):
-        """How an approval came: the person's desk account submits on their word."""
+    def approved_by(self, approval, mention=False):
+        """Who approved, as the claim note and the events say it: the person, their desk account
+        (it submits on their word), or an agent they named (`agents`: username -> name), which
+        is named, not @-mentioned."""
+        by, owner = approval.get("by") or "", self.cfg["owner"]
+        agent = (self.a.get("agents") or {}).get(by)
+        if agent:
+            return f"{agent} ({owner}'s agent)"
         desk = self.a.get("desk")
-        return f" (submitted via {self.cfg['owner']}'s desk)" if desk and approval.get("by") == desk else ""
+        return (f"@{by}" if mention else by) + (f" (submitted via {owner}'s desk)" if desk and by == desk else "")
 
     def pick_vendor(self, jkind, labels):
         """(vendor, None), or (None, why not). A `vendor:<name>` label decides (with several,
