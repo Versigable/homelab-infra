@@ -38,13 +38,21 @@ from an issue's text, so the browser is told to treat it as a stranger: it is se
 that frame, with a Content-Security-Policy that sandboxes it without the portal's origin and
 lets it load and call nothing. Kept prototype_days from an issue's newest version.
 
+The portal's pages: what they look like is portal_ui's (and portal_static's stylesheet); who
+may see what, and the rows a page is drawn from, are here. The overview leads with what's
+ready to play (each open MR's newest build, and whether anyone has played it yet), the Forge's
+slots, the newest sessions and prototypes, and what happened. Then a page per game, MR and
+build; every watched session with its recording, what was said and what was tuned beside it;
+the prototypes; and a search over all of it, including what people said while playing. The
+frame around every page shows the play slots in use and when the Forge and each cell last
+spoke to the hub. A page runs no script: every action is a link or a form.
+
 State on the depot disk (/srv/depot): objects/<ab>/<sha256>, tmp/, and depot.db (SQLite).
 MR builds expire after build_days; an object goes once no build and no session refers to it.
 """
 
 import datetime as dt
 import hashlib
-import html
 import http.server
 import json
 import os
@@ -61,6 +69,7 @@ import traceback
 import urllib.parse
 
 from . import VERSION
+from . import portal_ui as ui
 from .hub import SHA_RE, catalog_ids, check_catalog, check_files, check_open, check_tweaks, read_timeline, read_transcript
 
 CONFIG_FILE = os.environ.get("STUDIO_HUB_CONFIG", "/etc/studio-hub/hub.json")
@@ -137,6 +146,10 @@ def iso(t):
 
 def log(msg):
     print(msg, flush=True)
+
+
+def _whole(v):
+    return isinstance(v, int) and not isinstance(v, bool)
 
 
 class Forbidden(Exception):
@@ -237,6 +250,12 @@ class Depot:
         if not self.has(m["object"]):
             raise BadRequest("upload the object first")
         mr = m.get("mr") or {}
+        # The portal draws its pages from these: an MR's number and a build's size are numbers,
+        # whatever a manifest says.
+        if not isinstance(mr, dict) or (mr and not (_whole(mr.get("iid")) and 0 < mr["iid"] < 10 ** 9)):
+            raise BadRequest("mr.iid is the MR's number")
+        if m.get("bytes") is not None and not (_whole(m["bytes"]) and 0 <= m["bytes"] < 10 ** 15):
+            raise BadRequest("bytes is the build's size")
         # The Stage catalogue is the game's own data, so the hub checks it again. A bad one costs
         # the build its Stage buttons, not its place in the depot.
         catalog = check_catalog(m["catalog"]) if m.get("catalog") is not None else None
@@ -624,6 +643,9 @@ class ApiHandler(http.server.BaseHTTPRequestHandler):
         if not c or c["ip"] != self.client_address[0]:
             raise Forbidden(f"{cn} from {self.client_address[0]} isn't a studio client")
         self.who = cn
+        heard = getattr(self.server, "heard", None)
+        if heard is not None:
+            heard[cn] = now()                # the portal shows who the hub last heard from
         return cn, c
 
     def reply(self, code, obj=None):
@@ -776,27 +798,15 @@ class TLSServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
 
 # --- :8080, the portal -------------------------------------------------------------------------
+# What a page looks like is portal_ui's. Here: who may see what, and the rows a page is drawn from.
 
-PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>{title}</title><style>
-body{{font:15px/1.5 system-ui,sans-serif;margin:0;background:#101418;color:#e6e6e6}}
-header{{padding:12px 24px;background:#1a2028;border-bottom:1px solid #2a323c}}
-header a{{color:#e6e6e6;text-decoration:none;font-weight:600}} header span{{float:right;color:#9aa4ae}}
-main{{padding:16px 24px;max-width:1100px}} a{{color:#7cc4ff}} h1{{font-size:22px}} h2{{font-size:18px;margin-top:28px}}
-table{{border-collapse:collapse;width:100%}} th,td{{text-align:left;padding:6px 10px;border-bottom:1px solid #2a323c}}
-th{{color:#9aa4ae;font-weight:500}} .ok{{color:#5fd38d}} .bad{{color:#ff7b72}} .dim{{color:#9aa4ae}}
-code{{font:13px ui-monospace,monospace}} .tag{{padding:1px 8px;border-radius:9px;background:#2a323c;font-size:13px}}
-form{{display:inline;margin:0}} button{{font:inherit;padding:2px 14px;border-radius:6px;border:1px solid #3b82c4;
-background:#1f4f7a;color:#fff;cursor:pointer}} button.end{{background:#5a2a2a;border-color:#8a3a3a}}
-button.stage{{background:#26323d;border-color:#4a5a6a;margin:2px 4px 2px 0}} .new{{color:#ffd166;font-size:12px}}
-td.stage{{padding-top:0;color:#9aa4ae}} video{{width:100%;max-height:70vh;background:#000;border-radius:6px}}
-iframe.proto{{width:100%;height:70vh;border:1px solid #2a323c;border-radius:6px;background:#000}}
-form.tune{{display:block;margin:8px 0}} form.tune input{{font:13px ui-monospace,monospace;padding:3px 6px;
-background:#0b0e11;color:#e6e6e6;border:1px solid #2a323c;border-radius:4px}}
-pre.note{{white-space:pre-wrap;font:14px/1.5 system-ui,sans-serif;background:#1a2028;padding:10px 14px;border-radius:6px}}
-</style>{head}</head><body><header><a href="/">Studio</a><span>{who}</span></header><main>{body}</main></body></html>"""
+STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "portal_static")
+STATIC_TYPES = {".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
 
-
+# A page loads the portal's own stylesheet and icon, plays the depot's recordings, and posts its
+# forms back here; it runs no script and loads nothing from anywhere else.
+PAGE_CSP = ("default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; media-src 'self'; "
+            "form-action 'self'; base-uri 'none'")
 # A prototype's file is code an agent wrote, so it gets the tightest answer a browser will
 # honour. "sandbox" without allow-same-origin gives the page an origin of its own that matches
 # nothing: no portal cookies, pages or storage; no forms, pop-ups or leaving the frame. The rest
@@ -806,42 +816,31 @@ PROTOTYPE_CSP = ("sandbox allow-scripts allow-pointer-lock; default-src 'none'; 
                  "connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'")
 # The page that frames it: as strict as every other page, plus a frame of the portal's own
 # address. A prototype that sends its frame elsewhere is stopped here.
-FRAME_PAGE_CSP = ("default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-src 'self'; "
-                  "form-action 'self'")
+FRAME_PAGE_CSP = ("default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; frame-src 'self'; "
+                  "form-action 'self'; base-uri 'none'")
+PERSON_RE = re.compile(r"^[A-Za-z0-9_.@-]{1,64}$")
+TUNE_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,40}=-?[0-9.]{1,20}(,[A-Za-z_][A-Za-z0-9_]{0,40}=-?[0-9.]{1,20}){0,60}")
 
 
-def e(s):
-    return html.escape(str(s if s is not None else ""))
+class Static:
+    """The portal's own few files (its stylesheet, its icon), read once. Each is served under
+    its content's hash, so a browser may keep it for good and a new version is a new address."""
 
+    def __init__(self, root=STATIC_DIR):
+        self.files = {}
+        for fn in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+            ext = os.path.splitext(fn)[1]
+            if ext in STATIC_TYPES:
+                with open(os.path.join(root, fn), "rb") as f:
+                    raw = f.read()
+                self.files[fn] = (hashlib.sha256(raw).hexdigest()[:12], raw, STATIC_TYPES[ext])
 
-def size(n):
-    return f"{(n or 0) / 1e6:.1f} MB"
+    def url(self, name):
+        return f"/static/{self.files[name][0] if name in self.files else '0'}/{name}"
 
-
-def age(at):
-    s = (now() - dt.datetime.fromisoformat(at)).total_seconds()
-    return f"{int(s // 60)} min ago" if s < 3600 else f"{int(s // 3600)} h ago" if s < 86400 else f"{int(s // 86400)} d ago"
-
-
-def clock(seconds):
-    s = int(seconds or 0)
-    return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
-
-
-def opened_text(s):
-    """" on the Stage" / " on the Stage: <id>" for a session that didn't open the game."""
-    o = s["open_target"] or "game"
-    return "" if o == "game" else " on the Stage" + (f": {o[6:]}" if o.startswith("stage:") else "")
-
-
-def gates_cell(gates):
-    g = json.loads(gates)
-    parts = []
-    for s in g.get("steps", []):
-        t = s.get("tests") or {}
-        n = f" {t.get('passed')}/{t.get('total')}" if t else ""
-        parts.append(f'<span class="{"ok" if s.get("passed") else "bad"}">{e(s.get("step"))}{e(n)}</span>')
-    return " · ".join(parts)
+    def get(self, tag, name):
+        f = self.files.get(name)
+        return f if f and f[0] == tag else None
 
 
 class PortalHandler(http.server.BaseHTTPRequestHandler):
@@ -852,8 +851,8 @@ class PortalHandler(http.server.BaseHTTPRequestHandler):
 
     def log_request(self, code="-", size="-"):
         # Traefik asks before every request to a slot. Who watched which session is in the
-        # sessions table; the journal keeps only the refusals.
-        if self.path == "/auth/stream" and code == 200:
+        # sessions table; the journal keeps only the refusals. The portal's own files aren't news.
+        if code == 200 and (self.path == "/auth/stream" or self.path.startswith("/static/")):
             return
         super().log_request(code, size)
 
@@ -864,13 +863,40 @@ class PortalHandler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Content-Security-Policy",
-                         csp or "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; media-src 'self'")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "same-origin")
+        self.send_header("Content-Security-Policy", csp or PAGE_CSP)
         self.end_headers()
         self.wfile.write(raw)
 
-    def page(self, title, body, code=200, head="", csp=None):
-        self.send(code, PAGE.format(title=e(title), who=e(self.person), body=body, head=head), csp=csp)
+    def heard(self):
+        """The Forge, then the cells: (name, kind, owner, seconds since each last spoke to the
+        hub), None for one that hasn't since the hub started."""
+        heard, t = self.server.heard, now()
+        clients = sorted(self.server.cfg["clients"].items(), key=lambda c: (c[1].get("kind") != "forge", c[0]))
+        return [(cn, c.get("kind"), c.get("owner"), (t - heard[cn]).total_seconds() if cn in heard else None)
+                for cn, c in clients]
+
+    def shell(self, query=""):
+        d, b = self.server.depot, self.server.broker
+        return ui.Shell(self.person, urllib.parse.urlsplit(self.path).path, self.server.static.url, b.slots, b.active(),
+                        self.person in self.cell_owners(), self.heard(), VERSION,
+                        {"build": d.build_days, "session": d.session_days, "prototype": d.prototype_days}, query)
+
+    def page(self, title, body, code=200, head="", csp=None, sh=None):
+        sh = sh or self.shell()
+        self.send(code, sh.page(title if title == "Studio" else f"{title} · Studio", body, head), csp=csp)
+
+    def missing(self, title, text=""):
+        return self.page("Not found", ui.oops(title, text), 404)
+
+    def broke(self):
+        """Something failed while a page was drawn: say so, even if the frame can't be drawn either."""
+        log("portal error:\n" + traceback.format_exc())
+        try:
+            self.page("Error", ui.oops("Something broke", "It's in the hub's journal.", 500), 500)
+        except Exception:  # noqa: BLE001
+            self.send(500, "Something broke. It's in the hub's journal.\n", "text/plain; charset=utf-8")
 
     def redirect(self, where):
         self.send_response(303)
@@ -889,6 +915,9 @@ class PortalHandler(http.server.BaseHTTPRequestHandler):
             self.send(401, "no person\n", "text/plain")
         return self.person
 
+    def query(self):
+        return urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query, keep_blank_values=True, max_num_fields=8)
+
     def do_GET(self):
         path = urllib.parse.urlsplit(self.path).path
         if path == "/healthz":
@@ -900,8 +929,16 @@ class PortalHandler(http.server.BaseHTTPRequestHandler):
                 return self.stream_auth()
             if path == "/auth/term":
                 return self.term_auth()
+            m = re.fullmatch(r"/static/([0-9a-f]{1,12})/([a-z][a-z0-9.-]{0,40})", path)
+            if m:
+                return self.static_file(m.group(1), m.group(2))
             if path == "/":
                 return self.home()
+            if path in ("/games", "/sessions", "/prototypes", "/activity", "/search"):
+                return getattr(self, path[1:] + "_page")()
+            m = re.fullmatch(r"/g/([a-z0-9-]+)", path)
+            if m:
+                return self.game_page(m.group(1))
             m = re.fullmatch(r"/g/([a-z0-9-]+)/(mr|r)/([0-9a-f]{40}|\d+)", path)
             if m and m.group(2) == "mr" and m.group(3).isdigit():
                 return self.mr(m.group(1), int(m.group(3)))
@@ -918,12 +955,24 @@ class PortalHandler(http.server.BaseHTTPRequestHandler):
             m = re.fullmatch(r"/s/([0-9a-f]{16})/(recording\.mp4|player\.log|voice\.ogg)", path)
             if m:
                 return self.session_file(m.group(1), m.group(2))
-            self.page("Not found", "<h1>Not found</h1>", 404)
+            self.missing("Not found")
         except (BrokenPipeError, ConnectionResetError):
             pass                                # a player that stopped loading: not an error
         except Exception:  # noqa: BLE001
-            log("portal error:\n" + traceback.format_exc())
-            self.page("Error", "<h1>Something broke</h1><p class=dim>It's in the hub's journal.</p>", 500)
+            self.broke()
+
+    def static_file(self, tag, name):
+        f = self.server.static.get(tag, name)
+        if not f:
+            return self.missing("No such file")
+        self.send_response(200)
+        self.send_header("Content-Type", f[2])
+        self.send_header("Content-Length", str(len(f[1])))
+        self.send_header("Cache-Control", "private, max-age=31536000, immutable")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(f[1])
+        return None
 
     def session_file(self, sid, name):
         """An ended session's recording or player log, for anyone on the portal. The recording
@@ -933,7 +982,7 @@ class PortalHandler(http.server.BaseHTTPRequestHandler):
                       "player.log": ("log", "text/plain; charset=utf-8")}[name]
         sha = s[col] if s and s["state"] not in ACTIVE else None
         if not sha or not self.server.depot.has(sha):
-            return self.page("Not found", "<h1>No such file</h1>", 404)
+            return self.missing("No such file")
         p = self.server.depot.path(sha)
         total = os.path.getsize(p)
         start, end, code = 0, total - 1, 200
@@ -987,21 +1036,21 @@ class PortalHandler(http.server.BaseHTTPRequestHandler):
                 target = (self.form().get("open") or ["game"])[0]
                 sid = self.server.broker.request(int(m.group(1)), self.person, target)
                 if not sid:
-                    return self.page("All slots busy", f"<h1>All {self.server.broker.slots} play slots are busy</h1>"
-                                     "<p>Try again when a session ends.</p>" + self.sessions_table(), 503)
+                    sh = self.shell()
+                    return self.page("All slots busy", ui.oops(f"All {self.server.broker.slots} play slots are busy",
+                                                               "Try again when a session ends.", 503) + ui.slot_rack(sh), 503, sh=sh)
                 return self.redirect(f"/s/{sid}")
             m = re.fullmatch(r"/s/([0-9a-f]{16})/end", path)
             if m:
                 self.server.broker.end(m.group(1), self.person)
                 return self.redirect(f"/s/{m.group(1)}")
-            self.page("Not found", "<h1>Not found</h1>", 404)
+            self.missing("Not found")
         except Forbidden as x:
-            self.page("Not yours", f"<h1>{e(x)}</h1>", 403)
+            self.page("Not yours", ui.oops(ui.e(x), code=403), 403)
         except BadRequest as x:
-            self.page("Bad request", f"<h1>{e(x)}</h1>", 400)
+            self.page("Bad request", ui.oops(ui.e(x), code=400), 400)
         except Exception:  # noqa: BLE001
-            log("portal error:\n" + traceback.format_exc())
-            self.page("Error", "<h1>Something broke</h1><p class=dim>It's in the hub's journal.</p>", 500)
+            self.broke()
 
     def form(self):
         """A portal form's fields (urlencoded, small). The forms here have one field at most."""
@@ -1041,152 +1090,161 @@ class PortalHandler(http.server.BaseHTTPRequestHandler):
             log(f"terminal refused: {self.person} for {self.headers.get('X-Forwarded-Uri', '')[:80]!r}")
         self.send(200 if ok else 403, "ok\n" if ok else "not your cell\n", "text/plain")
 
+    # --- the rows the pages are drawn from --------------------------------------------------------
+
     def rows(self, sql, args=()):
         with self.server.depot.db() as db:
             return db.execute(sql, args).fetchall()
 
-    def sessions_table(self):
-        ss = self.server.broker.active()
-        if not ss:
-            return "<p class=dim>No live sessions.</p>"
-        out = ["<table><tr><th>Slot</th><th>Game</th><th>Revision</th><th>Person</th><th>State</th>"
-               "<th>Started</th><th>Watched</th><th></th></tr>"]
-        for s in ss:
-            mine = s["person"] == self.person
-            link = f'<a href="/s/{s["id"]}">open</a> ' if mine else ""
-            end = (f'<form method="post" action="/s/{s["id"]}/end"><button class="end">End</button></form>'
-                   if mine else "")
-            out.append(f'<tr><td>s{s["slot"]}</td><td>{e(s["game"])}{e(opened_text(s))}</td>'
-                       f'<td><code>{e(s["revision"][:10])}</code></td>'
-                       f'<td>{e(s["person"])}</td><td><span class="tag">{e(s["state"])}</span></td>'
-                       f'<td>{age(s["at"])}</td><td>{s["viewer_seconds"] // 60} min</td><td>{link}{end}</td></tr>')
-        out.append("</table>")
-        return "".join(out)
+    def builds(self, where="1", args=()):
+        return self.rows(f"SELECT * FROM builds WHERE {where} ORDER BY at DESC, id DESC", args)
 
-    def past_sessions(self, where, args):
+    def plays(self, where="1", args=(), limit=500):
         """Ended sessions someone watched, newest first: who, when, how long, and the recording."""
-        ss = self.rows(f"SELECT * FROM sessions WHERE state='ended' AND viewer_seconds > 0 AND {where} "
-                       "ORDER BY at DESC LIMIT 50", args)
-        if not ss:
-            return ""
-        out = ["<h2>Sessions</h2><table><tr><th>Person</th><th>Played</th><th>Revision</th><th>Opened</th>"
-               "<th>Watched</th><th>Recording</th></tr>"]
-        for s in ss:
-            rec = (f'<a href="/s/{s["id"]}">watch ({clock(s["recording_seconds"])})</a>' if s["recording"]
-                   else f'<a href="/s/{s["id"]}" class="dim">no recording</a>')
-            out.append(f'<tr><td>{e(s["person"])}</td><td>{age(s["at"])}</td><td><code>{e(s["revision"][:10])}</code></td>'
-                       f'<td>{e(opened_text(s).strip() or "the game")}</td><td>{s["viewer_seconds"] // 60} min</td>'
-                       f"<td>{rec}</td></tr>")
-        out.append("</table>")
-        return "".join(out)
+        return self.rows(f"SELECT * FROM sessions WHERE state='ended' AND viewer_seconds > 0 AND {where} "
+                         f"ORDER BY at DESC LIMIT {int(limit)}", args)
 
-    def timeline_table(self, s, sid):
-        """The kit's timeline, each event a link to its moment in the recording when the
-        timeline says when the player started."""
-        if not s["timeline"] or not self.server.depot.has(s["timeline"]):
-            return ""
-        with open(self.server.depot.path(s["timeline"]), "rb") as f:
-            tl = read_timeline(f.read())
-        if not tl["events"]:
-            return ""
-        # The player starts before the session is ready, and the recording when it's ready.
-        shift = tl["wall"] - s["recording_start"] if tl["wall"] and s["recording"] and s["recording_start"] else None
-        out = ["<h2>What happened</h2><table><tr><th>Recording</th><th>Event</th><th></th></tr>"]
-        for ev in tl["events"][:1000]:
-            at = ev["t"] + shift if shift is not None else None
-            if at is not None and 0 <= at <= (s["recording_seconds"] or 0):
-                when = f'<a href="/s/{sid}?t={int(at)}">{clock(at)}</a>'
-            else:
-                when = f'<span class="dim">{clock(ev["t"])} in</span>'
-            detail = " · ".join(f"{e(k)}: {e(v)}" for k, v in ev["fields"].items())
-            out.append(f'<tr><td>{when}</td><td>{e(ev["kind"])}</td><td>{detail}</td></tr>')
-        out.append("</table>")
-        if len(tl["events"]) > 1000:
-            out.append(f'<p class=dim>The first 1000 of {len(tl["events"])} events.</p>')
-        return "".join(out)
+    def prototypes(self, where="1", args=()):
+        """Each prototype's newest version, newest first."""
+        return self.rows("SELECT * FROM prototypes p WHERE version = (SELECT MAX(version) FROM prototypes q "
+                         f"WHERE q.game=p.game AND q.issue=p.issue) AND {where} ORDER BY at DESC, id DESC LIMIT 200", args)
 
-    def transcript_table(self, s, sid):
-        """What the player said, each line a link to its moment in the recording. The words
-        came from a speech model on the Forge, so they're shown as text and nothing more."""
-        if not s["voice"]:
-            return ""
-        if not s["transcript"] or not self.server.depot.has(s["transcript"]):
-            fresh = s["files_at"] and (now() - dt.datetime.fromisoformat(s["files_at"])).total_seconds() < 3 * 3600
-            return ('<p class=dim>The Forge is writing down what was said. It takes about half as long as '
-                    'the talking did; reload to see it.</p>') if fresh else ""
-        with open(self.server.depot.path(s["transcript"]), "rb") as f:
-            tr = read_transcript(f.read())
-        if not tr["lines"]:
-            return ""
-        shift = s["voice_start"] - s["recording_start"] if s["voice_start"] and s["recording_start"] else None
-        out = [f'<h2>What {e(s["person"])} said</h2>'
-               '<p class=dim>Written by a speech model on the Forge, so expect some misheard words. '
-               'A time jumps to that moment.</p><table><tr><th>When</th><th>Said</th></tr>']
-        for ln in tr["lines"][:2000]:
-            at = ln["from"] + shift if shift is not None else None
-            if at is not None and -2 <= at <= (s["recording_seconds"] or 0) and s["recording"]:
-                when = f'<a href="/s/{sid}?t={max(int(at), 0)}">{clock(max(at, 0))}</a>'
-            else:
-                when = f'<span class="dim">{clock(ln["from"])}</span>'
-            out.append(f'<tr><td>{when}</td><td>{e(ln["text"])}</td></tr>')
-        out.append("</table>")
-        if len(tr["lines"]) > 2000:
-            out.append(f'<p class=dim>The first 2000 of {len(tr["lines"])} lines.</p>')
-        return "".join(out)
+    def titles(self):
+        """MR titles by (game, number), from the builds still in the depot."""
+        return {(b["game"], b["mr_iid"]): b["mr_title"]
+                for b in self.rows("SELECT game, mr_iid, mr_title FROM builds WHERE mr_iid IS NOT NULL")}
 
-    def ended_page(self, s, sid, what):
-        mine = s["person"] == self.person
-        err = f'<pre class=dim>{e(s["error"])}</pre>' if s["error"] and mine else ""
-        head, parts = "", [f"<h1>{what}: session ended</h1>",
-                           f'<p>Played by {e(s["person"])}, {age(s["at"])} · {e(s["end_reason"])} · '
-                           f'watched {s["viewer_seconds"] // 60} min</p>{err}']
-        if s["recording"]:
-            try:
-                t = max(int(urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("t", ["0"])[0]), 0)
-            except ValueError:
-                t = 0
-            src = f"/s/{sid}/recording.mp4" + (f"#t={t}" if t else "")
-            voice = (f' and {e(s["person"])}&#39;s voice (their microphone was on; '
-                     f'<a href="/s/{sid}/voice.ogg">the voice alone</a>)' if s["voice"] else "")
-            parts.append(f'<video controls preload="metadata"{" autoplay" if t else ""} src="{src}"></video>'
-                         f'<p class=dim>{clock(s["recording_seconds"])} of the game&#39;s screen and sound{voice}. '
-                         f"Kept {self.server.depot.session_days} days from the session.</p>")
-        elif not s["files_at"] and s["ended_at"] and \
-                (now() - dt.datetime.fromisoformat(s["ended_at"])).total_seconds() < 600:
-            parts.append("<p class=dim>The recording is on its way from the Forge. This page refreshes itself.</p>")
-            head = '<meta http-equiv="refresh" content="5">'
-        else:
-            parts.append(f'<p class=dim>No recording{": " + e(s["files_note"]) if s["files_note"] else "."}</p>')
-        parts.append(self.transcript_table(s, sid))
-        parts.append(self.timeline_table(s, sid))
-        if s["log"]:
-            parts.append(f'<p><a href="/s/{sid}/player.log">The player log</a></p>')
-        parts.append(f'<p><a href="/g/{e(s["game"])}/r/{e(s["revision"])}">Back to the build</a></p>')
-        return self.page(f"{s['game']} ended", "".join(parts), head=head)
+    def transcript(self, sha):
+        """A transcript's lines, read from its object once (an object never changes)."""
+        said = self.server.said
+        if sha not in said:
+            if len(said) > 256:
+                said.clear()
+            with open(self.server.depot.path(sha), "rb") as f:
+                said[sha] = read_transcript(f.read())
+        return said[sha]
+
+    # --- pages -----------------------------------------------------------------------------------
+
+    def home(self):
+        sh = self.shell()
+        self.page("Studio", ui.home(sh, self.builds(), self.plays(), self.prototypes(), self.titles()), sh=sh)
+
+    def games_page(self):
+        sh = self.shell()
+        self.page("Games", ui.games_page(sh, self.builds(), self.plays(), self.prototypes()), sh=sh)
+
+    def game_page(self, game):
+        builds, protos = self.builds("game=?", (game,)), self.prototypes("game=?", (game,))
+        plays = self.plays("game=?", (game,))
+        if not builds and not protos and not plays:
+            return self.missing(ui.e(game), "No builds, sessions or prototypes of a game by this name.")
+        sh = self.shell()
+        return self.page(game, ui.game_page(sh, game, builds, plays, protos, self.titles()), sh=sh)
+
+    def sessions_page(self):
+        q = self.query()
+        game, who = (q.get("game") or [""])[0], (q.get("person") or [""])[0]
+        game, who = game if NAME_RE.match(game) else "", who if PERSON_RE.match(who) else ""
+        every = self.plays()
+        plays = [s for s in every if (not game or s["game"] == game) and (not who or s["person"] == who)]
+        sh = self.shell()
+        self.page("Sessions", ui.sessions_page(sh, plays[:60], self.titles(), sorted({s["game"] for s in every}),
+                                               sorted({s["person"] for s in every}), game, who), sh=sh)
+
+    def prototypes_page(self):
+        sh = self.shell()
+        self.page("Prototypes", ui.prototypes_page(sh, self.prototypes()), sh=sh)
+
+    def activity_page(self):
+        sh = self.shell()
+        versions = self.rows("SELECT * FROM prototypes ORDER BY at DESC LIMIT 200")
+        self.page("Activity", ui.activity_page(sh, self.builds(), self.plays(limit=200), versions), sh=sh)
+
+    def search_page(self):
+        q = " ".join((self.query().get("q") or [""])[0].split())[:80]
+        sh = self.shell(q)
+        self.page(f"Find: {q}" if q else "Find", ui.search_page(sh, q, self.find(q)), sh=sh)
+
+    def find(self, q):
+        """What a search finds: games, pieces of work, prototypes and sessions by their names,
+        numbers, revisions and people, and lines of what was said in recorded sessions."""
+        found = {"games": [], "work": [], "protos": [], "sessions": [], "said": [], "titles": self.titles()}
+        if not q:
+            return found
+        builds, plays, protos = self.builds(), self.plays(), self.prototypes()
+        ws, low = ui.work(builds, plays), q.lower()
+        m = re.fullmatch(r"([!#])(\d{1,9})", q)
+        if m and m.group(1) == "!":
+            found["work"] = [w for w in ws if w["iid"] == int(m.group(2))]
+            found["sessions"] = [s for s in plays if s["mr_iid"] == int(m.group(2))][:12]
+            return found
+        if m:
+            found["protos"] = [p for p in protos if p["issue"] == int(m.group(2))]
+            return found
+        hexq = bool(re.fullmatch(r"[0-9a-f]{6,40}", low))
+        found["games"] = [g for g in ui.game_summaries(ws, plays, protos) if low in g["game"]]
+        found["work"] = [w for w in ws if low in (w["title"] or "").lower()
+                         or (hexq and any(b["revision"].startswith(low) for b in w["builds"]))][:40]
+        found["protos"] = [p for p in protos if low in p["title"].lower() or low in (p["note"] or "").lower()][:24]
+        found["sessions"] = [s for s in plays if low in s["person"].lower()
+                             or (hexq and (s["id"].startswith(low) or s["revision"].startswith(low)))][:12]
+        if len(low) >= 2:
+            for s in plays[:200]:
+                if not s["transcript"] or not self.server.depot.has(s["transcript"]):
+                    continue
+                shift = s["voice_start"] - s["recording_start"] if s["voice_start"] and s["recording_start"] else 0
+                for ln in self.transcript(s["transcript"])["lines"]:
+                    if low in ln["text"].lower():
+                        found["said"].append((s, ln["from"] + shift, ln["text"]))
+                if len(found["said"]) >= 40:
+                    break
+            found["said"] = found["said"][:40]
+        return found
 
     def session_page(self, sid):
         s = self.server.broker.session(sid)
         # A running session is its person's alone; an ended one, with its recording, is the studio's.
         if not s or (s["person"] != self.person and s["state"] in ACTIVE):
-            return self.page("Not found", "<h1>No such session of yours</h1>", 404)
-        what = f'{e(s["game"])} <code>{e(s["revision"][:10])}</code>{e(opened_text(s))}'
-        end = f'<form method="post" action="/s/{sid}/end"><button class="end">End the session</button></form>'
-        # Said while the session starts, before anyone speaks: where the switch is, and that it's kept.
-        mic = ("<p>The session is recorded: the game's screen and sound. To talk while you play, turn the "
-               "microphone on in the stream's side menu; your voice is then recorded with the session. "
-               "It's off until you do.</p>")
+            return self.missing("No such session of yours")
         if s["state"] == "live":
             stream = f'/play/s{s["slot"]}/'
-            return self.page(f"Playing {s['game']}", f'<h1>{what} is live on slot s{s["slot"]}</h1>'
-                             f'<p><a href="{stream}">Open the stream</a> (opening now) · {end}</p>{mic}'
-                             f'<p class=dim>It ends after {int(self.server.broker.idle.total_seconds() // 60)} '
-                             'minutes with nobody watching. Come back here to end it sooner.</p>',
+            idle = self.server.broker.idle.total_seconds() // 60
+            return self.page(f"Playing {s['game']}", ui.live_page(s, sid, idle),
                              head=f'<meta http-equiv="refresh" content="1;url={stream}">')
         if s["state"] in ACTIVE:
-            return self.page(f"Starting {s['game']}", f"<h1>Starting {what} on the Forge…</h1>"
-                             f'<p class=dim>Slot s{s["slot"]}, {e(s["state"])}. This page refreshes itself.</p>'
-                             f"{mic}<p>{end}</p>", head='<meta http-equiv="refresh" content="2">')
-        return self.ended_page(s, sid, what)
+            return self.page(f"Starting {s['game']}", ui.starting_page(s, sid), head='<meta http-equiv="refresh" content="2">')
+        return self.ended_page(s, sid)
+
+    def ended_page(self, s, sid):
+        depot = self.server.depot
+        try:
+            start = max(int((self.query().get("t") or ["0"])[0]), 0)
+        except ValueError:
+            start = 0
+        lines, said_shift, said_note = [], None, ""
+        if s["voice"]:
+            if s["transcript"] and depot.has(s["transcript"]):
+                lines = self.transcript(s["transcript"])["lines"]
+                said_shift = s["voice_start"] - s["recording_start"] if s["voice_start"] and s["recording_start"] else None
+            elif s["files_at"] and (now() - dt.datetime.fromisoformat(s["files_at"])).total_seconds() < 3 * 3600:
+                said_note = ("The Forge is writing down what was said. It takes about half as long as "
+                             "the talking did; reload to see it.")
+        events, events_shift = [], None
+        if s["timeline"] and depot.has(s["timeline"]):
+            with open(depot.path(s["timeline"]), "rb") as f:
+                tl = read_timeline(f.read())
+            events = tl["events"]
+            # The player starts before the session is ready, and the recording when it's ready.
+            if tl["wall"] and s["recording"] and s["recording_start"]:
+                events_shift = tl["wall"] - s["recording_start"]
+        wait = bool(not s["recording"] and not s["files_at"] and s["ended_at"]
+                    and (now() - dt.datetime.fromisoformat(s["ended_at"])).total_seconds() < 600)
+        title = self.titles().get((s["game"], s["mr_iid"])) if s["mr_iid"] else None
+        sh = self.shell()
+        body = ui.ended_page(sh, s, sid, start, lines, said_shift, said_note, events, events_shift, wait,
+                             depot.session_days, title)
+        return self.page(f"{s['game']} ended", body, head='<meta http-equiv="refresh" content="5">' if wait else "", sh=sh)
 
     def prototype_file(self, game, issue, version):
         """The prototype itself, for the frame on its page and nothing else. A browser says what
@@ -1194,7 +1252,7 @@ class PortalHandler(http.server.BaseHTTPRequestHandler):
         file never runs as a window of its own, where nothing would stop it going elsewhere."""
         p = self.rows("SELECT * FROM prototypes WHERE game=? AND issue=? AND version=?", (game, issue, version))
         if not p or not self.server.depot.has(p[0]["object"]):
-            return self.page("Not found", "<h1>No such prototype</h1>", 404)
+            return self.missing("No such prototype")
         if self.headers.get("Sec-Fetch-Dest") != "iframe":
             return self.redirect(f"/p/{game}/{issue}?v={version}")
         path = self.server.depot.path(p[0]["object"])
@@ -1213,142 +1271,48 @@ class PortalHandler(http.server.BaseHTTPRequestHandler):
     def prototype_page(self, game, issue):
         vs = self.rows("SELECT * FROM prototypes WHERE game=? AND issue=? ORDER BY version DESC", (game, issue))
         if not vs:
-            return self.page("Not found", f"<h1>{e(game)} #{issue}</h1><p class=dim>No prototype for this issue "
-                             "(yet, or it was removed after its time).</p>", 404)
+            return self.missing(f"{ui.e(game)} #{issue}", "No prototype for this issue (yet, or it was removed after its time).")
+        q = self.query()
         try:
-            want = int(urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("v", ["0"])[0])
+            want = int((q.get("v") or ["0"])[0])
         except ValueError:
             want = 0
         p = next((x for x in vs if x["version"] == want), vs[0])
         # A tuning (the knobs' line of text, speed=7&jump=9.5), pasted into the box below or
         # carried in a link: it rides after # in the frame's address, where the knobs read it.
         # Names and numbers only; anything else is dropped whole.
-        q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query, keep_blank_values=True)
         tune = (q.get("k") or [""])[0].strip().replace("&", ",")
-        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,40}=-?[0-9.]{1,20}(,[A-Za-z_][A-Za-z0-9_]{0,40}=-?[0-9.]{1,20}){0,60}", tune):
+        if not TUNE_RE.fullmatch(tune):
             tune = ""
-        where = f'<a href="{e(p["issue_url"])}">issue #{issue}</a>' if p["issue_url"] else f"issue #{issue}"
-        older = " · ".join(
-            (f"<b>v{x['version']}</b>" if x["version"] == p["version"]
-             else f'<a href="/p/{e(game)}/{issue}?v={x["version"]}">v{x["version"]}</a>') + f' <span class="dim">{age(x["at"])}</span>'
-            for x in vs)
-        note = f'<pre class="note">{e(p["note"])}</pre>' if p["note"] else ""
-        body = (f'<h1>{e(game)} prototype: {e(p["title"])}</h1>'
-                f'<p>{where} · from cell-{e(p["owner"])}{" · written by " + e(p["made_with"]) if p["made_with"] else ""} · '
-                f'<code>{e(p["revision"][:10])}</code> · {size(p["bytes"])}</p>'
-                f'<iframe class="proto" sandbox="allow-scripts allow-pointer-lock" allowfullscreen '
-                f'referrerpolicy="no-referrer" src="/p/{e(game)}/{issue}/v{p["version"]}/frame{"#" + tune if tune else ""}" '
-                f'title="{e(p["title"])}"></iframe>'
-                f'<form method="get" action="/p/{e(game)}/{issue}" class="tune"><input type="hidden" name="v" value="{p["version"]}">'
-                f'<input name="k" value="{e(tune)}" placeholder="a tuning, e.g. speed=7,jump=9.5" size="48"> '
-                '<button>Load this tuning</button> <span class="dim">The link then carries it.</span></form>'
-                '<p class=dim>Click inside it to play. A sketch of one mechanic, written by an agent to try an idea: '
-                'it is not the game, and it is shut in its frame, where it can reach nothing. '
-                f"Kept {self.server.depot.prototype_days} days from its newest version.</p>"
-                f"<p>Versions: {older}</p>{note}")
-        return self.page(f"{game} prototype #{issue}", body, csp=FRAME_PAGE_CSP)
-
-    def prototypes_table(self):
-        rows = self.rows("SELECT * FROM prototypes p WHERE version = (SELECT MAX(version) FROM prototypes q "
-                         "WHERE q.game=p.game AND q.issue=p.issue) ORDER BY at DESC LIMIT 100")
-        if not rows:
-            return ""
-        out = ["<h1>Prototypes</h1><table><tr><th>Game</th><th>Prototype</th><th>Version</th><th>From</th><th>Made</th></tr>"]
-        for p in rows:
-            out.append(f'<tr><td>{e(p["game"])}</td><td><a href="/p/{e(p["game"])}/{p["issue"]}">#{p["issue"]} '
-                       f'{e(p["title"])}</a></td><td>v{p["version"]}</td><td>cell-{e(p["owner"])}</td><td>{age(p["at"])}</td></tr>')
-        out.append("</table>")
-        return "".join(out)
-
-    def home(self):
-        builds = self.rows("SELECT * FROM builds ORDER BY at DESC")
-        games = {}
-        for b in builds:
-            games.setdefault(b["game"], []).append(b)
-        out = []
-        if self.person in self.cell_owners():
-            out.append(f'<p><a href="/term/{e(self.person)}/" target="_blank">Your cell&#39;s terminal</a>'
-                       f' <span class="dim">(cell-{e(self.person)}: sign-ins, pairing with your agents)</span></p>')
-        out += ["<h1>Live sessions</h1>", self.sessions_table(), "<h1>Games</h1>"]
-        if not games:
-            out.append("<p class=dim>No builds yet. They arrive when an agent's gates pass.</p>")
-        for game, bs in sorted(games.items()):
-            out.append(f"<h2>{e(game)}</h2><table><tr><th>MR</th><th>State</th><th>Latest revision</th>"
-                       "<th>Gates</th><th>Size</th><th>Built</th></tr>")
-            seen = set()
-            # Open MRs first; newest first within each (the sort is stable).
-            for b in sorted(bs, key=lambda b: b["mr_state"] != "opened"):
-                key = b["mr_iid"] or b["revision"]
-                if key in seen:
-                    continue
-                seen.add(key)
-                mr = (f'<a href="/g/{e(game)}/mr/{b["mr_iid"]}">!{b["mr_iid"]} {e(b["mr_title"])}</a>'
-                      if b["mr_iid"] else '<span class="dim">no MR</span>')
-                out.append(f'<tr><td>{mr}</td><td><span class="tag">{e(b["mr_state"] or "-")}</span></td>'
-                           f'<td><a href="/g/{e(game)}/r/{e(b["revision"])}"><code>{e(b["revision"][:10])}</code></a></td>'
-                           f'<td>{gates_cell(b["gates"])}</td><td>{size(b["bytes"])}</td><td>{age(b["at"])}</td></tr>')
-            out.append("</table>")
-        out.append(self.prototypes_table())
-        self.page("Studio", "".join(out))
-
-    @staticmethod
-    def open_form(build_id, target, label, cls=""):
-        """A Play button: a POST to /play/<build> carrying what to open (no script on the page)."""
-        hidden = "" if target == "game" else f'<input type="hidden" name="open" value="{e(target)}">'
-        cls_attr = f' class="{cls}"' if cls else ""
-        return f'<form method="post" action="/play/{build_id}">{hidden}<button{cls_attr}>{label}</button></form>'
-
-    def stage_row(self, b):
-        """Under a Linux build that has a Stage: open the Stage, or straight onto one asset. Assets
-        this build's MR added come first, marked new."""
-        cat = json.loads(b["catalog"]) if b["catalog"] else None
-        assets = (cat or {}).get("assets") or []
-        if b["target"] != "linux" or not assets:
-            return ""
-        assets = sorted(assets, key=lambda a: not a.get("new"))
-        buttons = [self.open_form(b["id"], "stage", "Stage", "stage")]
-        for a in assets:
-            mark = ' <span class="new">new</span>' if a.get("new") else ""
-            buttons.append(self.open_form(b["id"], f"stage:{a['id']}", f"{e(a['name'])}{mark}", "stage"))
-        return f'<tr><td colspan="8" class="stage">On the Stage: {"".join(buttons)}</td></tr>'
-
-    def build_table(self, bs):
-        out = ["<table><tr><th>Revision</th><th>Target</th><th>Gates</th><th>Size</th><th>Owner</th>"
-               "<th>Object</th><th>Built</th><th>Play</th></tr>"]
-        for b in bs:
-            out.append(f'<tr><td><code>{e(b["revision"][:10])}</code></td><td>{e(b["target"])}</td>'
-                       f'<td>{gates_cell(b["gates"])}</td><td>{size(b["bytes"])}</td><td>{e(b["owner"])}</td>'
-                       f'<td><code>{e(b["object"][:12])}</code></td><td>{age(b["at"])}</td>'
-                       + (f'<td>{self.open_form(b["id"], "game", "Play")}</td></tr>'
-                          if b["target"] == "linux" else '<td class=dim>download (2b-2)</td></tr>'))
-            out.append(self.stage_row(b))
-        out.append("</table>")
-        return "".join(out)
+        sh = self.shell()
+        body = ui.prototype_page(sh, game, issue, p, vs, tune, self.server.depot.prototype_days)
+        return self.page(f"{game} prototype #{issue}", body, csp=FRAME_PAGE_CSP, sh=sh)
 
     def mr(self, game, iid):
-        bs = self.rows("SELECT * FROM builds WHERE game=? AND mr_iid=? ORDER BY at DESC", (game, iid))
+        bs = self.builds("game=? AND mr_iid=?", (game, iid))
         if not bs:
-            return self.page("Not found", f"<h1>{e(game)} !{iid}</h1><p class=dim>No builds for this MR.</p>", 404)
-        b = bs[0]
-        head = (f'<h1>{e(game)} <a href="{e(b["mr_url"])}">!{iid}</a> {e(b["mr_title"])}</h1>'
-                f'<p><span class="tag">{e(b["mr_state"] or "-")}</span></p>')
-        self.page(f"{game} !{iid}", head + self.build_table(bs)
-                  + self.past_sessions("game=? AND mr_iid=?", (game, iid)))
+            return self.missing(f"{ui.e(game)} !{iid}", "No builds for this MR.")
+        sh = self.shell()
+        plays = self.plays("game=? AND mr_iid=?", (game, iid), 50)
+        return self.page(f"{game} !{iid}", ui.mr_page(sh, game, iid, bs, plays, self.titles()), sh=sh)
 
     def revision(self, game, rev):
-        bs = self.rows("SELECT * FROM builds WHERE game=? AND revision=? ORDER BY at DESC", (game, rev))
+        bs = self.builds("game=? AND revision=?", (game, rev))
         if not bs:
-            return self.page("Not found", f"<h1>{e(game)} <code>{e(rev[:10])}</code></h1>"
-                             "<p class=dim>No build of this revision in the depot (yet).</p>", 404)
-        b = bs[0]
-        mr = (f' · <a href="/g/{e(game)}/mr/{b["mr_iid"]}">!{b["mr_iid"]} {e(b["mr_title"])}</a>'
-              if b["mr_iid"] else "")
-        self.page(f"{game} {rev[:10]}", f"<h1>{e(game)} <code>{e(rev[:10])}</code>{mr}</h1>" + self.build_table(bs)
-                  + self.past_sessions("game=? AND revision=?", (game, rev)))
+            return self.missing(f"{ui.e(game)} {ui.rev(rev)}", "No build of this revision in the depot (yet).")
+        sh = self.shell()
+        plays = self.plays("game=? AND revision=?", (game, rev), 50)
+        return self.page(f"{game} {rev[:10]}", ui.revision_page(sh, game, rev, bs, plays, self.titles()), sh=sh)
 
 
 class PortalServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.static = Static()
+        self.heard = {}          # when each cell and the Forge last spoke to the hub (main shares the API's)
+        self.said = {}           # transcripts already read, by object
 
 
 # --- main --------------------------------------------------------------------------------------
@@ -1383,6 +1347,9 @@ def main():
         cfg = json.load(f)
     depot = Depot(cfg)
     broker = Broker(cfg, depot)
+    zone = cfg.get("timezone") or "UTC"
+    if not ui.set_zone(zone):
+        log(f"portal: this host doesn't know the zone {zone!r}; its days are UTC's")
 
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_3
@@ -1394,6 +1361,7 @@ def main():
     api.ctx, api.cfg, api.depot, api.broker = ctx, cfg, depot, broker
     portal = PortalServer(listen(cfg["listen_portal"]), PortalHandler)
     portal.cfg, portal.depot, portal.broker = cfg, depot, broker
+    api.heard = portal.heard
 
     threading.Thread(target=api.serve_forever, daemon=True).start()
     threading.Thread(target=gc_loop, args=(depot, 6), daemon=True).start()

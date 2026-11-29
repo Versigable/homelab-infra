@@ -44,6 +44,10 @@ studio_hub_cert_renew_seconds: 2592000
 
 studio_hub_memory_max: 1G
 
+# The studio's day on the portal: where "today" starts in the activity list and the
+# day-by-day pictures, and the zone of the times it shows. The depot's own times stay UTC.
+studio_hub_timezone: America/Denver
+
 # Play sessions (the broker): a live session ends after this long with no viewer, at the cap,
 # or if it isn't live within start_minutes. A session watched for play_min_seconds or more
 # is play evidence on its MR.
