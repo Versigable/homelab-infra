@@ -377,12 +377,14 @@ table.list { width: 100%; border-collapse: collapse; }
 .launch.oops .ring { display: none; }
 @keyframes spin { to { transform: rotate(1turn); } }
 
-/* --- playing: the stream fills the window, under a bar of the studio's own --- */
+/* --- playing: the stream fills the window, over a bar of the studio's own ---
+   The frame starts at the window's top left corner and the bar sits under it: a frame's raw
+   pointer updates are measured from the window (see player_page), so nothing goes above it. */
 body.player { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; background: #000; }
 body.player::before { display: none; }
 .gamebar { position: relative; flex: none; display: flex; align-items: center; gap: 10px; min-height: 46px;
-  padding: 6px 12px; background: var(--bg); border-bottom: 1px solid var(--line); }
-.gamebar::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; opacity: .7;
+  padding: 6px 12px; background: var(--bg); border-top: 1px solid var(--line); }
+.gamebar::after { content: ""; position: absolute; left: 0; right: 0; top: -1px; height: 1px; opacity: .7;
   background: linear-gradient(90deg, var(--ember1), var(--ember2) 30%, var(--ember3) 60%, transparent 90%); }
 .gamebar .leave { gap: 8px; padding-left: 8px; }
 .gamebar .leave .mark { width: 20px; height: 20px; filter: none; }

@@ -1009,16 +1009,24 @@ STREAM_ALLOW = "autoplay; fullscreen; gamepad; microphone; clipboard-read; clipb
 
 
 def player_page(s, sid, idle_minutes, cap_hours, mr_title=None):
-    """A running session: the stream fills the window, under a bar of the studio's own with the
+    """A running session: the stream fills the window, over a bar of the studio's own with the
     ways out. Leaving keeps the session; End ends it and shows what was recorded. Everything in
-    the bar is a link or a form; the script adds the full screen and the running time."""
+    the bar is a link or a form; the script adds the full screen and the running time.
+
+    The frame comes first and starts at the window's top left corner; nothing may sit above it
+    or to its left. Chromium gives a frame its raw pointer updates (pointerrawupdate) measured
+    from the window, not from the frame, and the stream's client steers the game's pointer by
+    them: with the bar above the frame the pointer sat a bar's height low and jumped at every
+    press, so a slider couldn't be dragged."""
     slot = int(s["slot"])
     stream = f"/play/s{slot}/"
     work = f'/g/{e(s["game"])}/' + (f'mr/{int(s["mr_iid"])}' if s["mr_iid"] else f'r/{e(s["revision"])}')
     name = f'!{int(s["mr_iid"])} {e(mr_title or "")}'.strip() if s["mr_iid"] else "no MR"
     since = when(s["live_at"] or s["at"])
     ends = when(s["at"]) + dt.timedelta(hours=cap_hours)
-    return (f'<header class="gamebar"><a class="btn sm leave" href="/" title="Back to the studio. The session keeps running: '
+    return (f'<iframe class="stream" name="stream" data-sid="{e(sid)}" title="{e(s["game"])}, streamed from the Forge" '
+            f'src="{stream}" allow="{STREAM_ALLOW}" allowfullscreen></iframe>'
+            f'<footer class="gamebar"><a class="btn sm leave" href="/" title="Back to the studio. The session keeps running: '
             f'come back to it from any page, or end it there.">{icon("back")}{LOGO}<span>Studio</span></a>'
             f'<div class="np">{game_tile(s["game"])}<div class="t"><strong>{e(s["game"])}</strong>{e(opened_text(s))} '
             f'<a href="{work}" title="This build&#39;s page. The session keeps running.">{name}</a> {rev(s["revision"])}</div></div>'
@@ -1034,9 +1042,7 @@ def player_page(s, sid, idle_minutes, cap_hours, mr_title=None):
             f'{icon("again")}<span>Reload</span></a>'
             f'<button class="btn sm" type="button" data-act="full" hidden title="The game fills the screen. Esc comes back; '
             f'F11 fills the screen too, and leaves Esc to the game.">{icon("full")}<span>Full screen</span></button>'
-            f'{end_form(sid, "End<span> session</span>", "btn sm end")}</header>'
-            f'<iframe class="stream" name="stream" data-sid="{e(sid)}" title="{e(s["game"])}, streamed from the Forge" '
-            f'src="{stream}" allow="{STREAM_ALLOW}" allowfullscreen></iframe>')
+            f'{end_form(sid, "End<span> session</span>", "btn sm end")}</footer>')
 
 
 def said_list(s, sid, lines, shift):

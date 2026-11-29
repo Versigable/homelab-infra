@@ -57,7 +57,7 @@ the script can't turn a title or a transcript into markup. The page that frames 
 runs no script at all.
 
 Playing: a running session's page (/s/<id>, its person's alone) is the stream itself, in a frame
-that fills the window under a bar of the portal's own: back to the studio (the session keeps
+that fills the window over a bar of the portal's own: back to the studio (the session keeps
 running), this build's page, how long it has run, and End. Its policy lets it frame that one
 slot's stream path and nothing else. The stream is the Forge's fixed Selkies page, which this
 hostname already serves; the portal's script never reaches into it. Every other page of the
@@ -1289,7 +1289,7 @@ class PortalHandler(http.server.BaseHTTPRequestHandler):
         if not s or (s["person"] != self.person and s["state"] in ACTIVE):
             return self.missing("No such session of yours")
         if s["state"] == "live":
-            # The stream in this page, under the studio's own bar: the ways out are on the page
+            # The stream in this page, over the studio's own bar: the ways out are on the page
             # the person is playing on. Only this slot's stream may be framed here.
             b = self.server.broker
             title = self.titles().get((s["game"], s["mr_iid"])) if s["mr_iid"] else None

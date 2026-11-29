@@ -234,7 +234,7 @@
   const find = $(".find");
   if (find) find.append(el("kbd", "", navigator.platform.startsWith("Mac") ? "⌘K" : "Ctrl K"));
 
-  // --- a running session: the stream in this page, under the studio's bar ----------------------
+  // --- a running session: the stream in this page, over the studio's bar -----------------------
   const stream = $("iframe.stream");
   if (stream) {
     // The game takes the keyboard: when the stream loads, and again after anything on the bar.
