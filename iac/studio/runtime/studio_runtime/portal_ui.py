@@ -199,29 +199,37 @@ def state(st):
     return f'<span class="st st-{e(st) if st in STATES else "none"}">{icon(ic)}{label}</span>'
 
 
+def steps_of(g):
+    """A build's gate steps from its stored JSON: (name, passed, tests passed, tests in all),
+    the counts None unless they're numbers. Whatever a manifest said, this is all a page uses."""
+    try:
+        g = json.loads(g) if isinstance(g, str) else g
+    except ValueError:
+        return []
+    steps = g.get("steps") if isinstance(g, dict) else None
+    out = []
+    for s in steps if isinstance(steps, list) else []:
+        if not isinstance(s, dict):
+            continue
+        t = s.get("tests") if isinstance(s.get("tests"), dict) else {}
+        n, total = (v if isinstance(v, int) and not isinstance(v, bool) else None for v in (t.get("passed"), t.get("total")))
+        out.append((s.get("step"), bool(s.get("passed")), n, total))
+    return out
+
+
 def gates(g):
     """A build's gates: each step a mark and its name, with its tests counted."""
-    try:
-        g = json.loads(g) if isinstance(g, str) else (g or {})
-    except ValueError:
-        g = {}
     out = []
-    for s in g.get("steps", []) if isinstance(g, dict) else []:
-        ok = bool(s.get("passed"))
-        t = s.get("tests") or {}
-        n = f' <b>{e(t.get("passed"))}/{e(t.get("total"))}</b>' if t else ""
-        out.append(f'<span class="gate {"ok" if ok else "bad"}" title="{e(s.get("step"))}: {"passed" if ok else "failed"}">'
-                   f'{icon("check" if ok else "x")}{e(s.get("step"))}{n}</span>')
+    for step, ok, n, total in steps_of(g):
+        tests = f" <b>{n}/{total}</b>" if n is not None and total is not None else ""
+        out.append(f'<span class="gate {"ok" if ok else "bad"}" title="{e(step)}: {"passed" if ok else "failed"}">'
+                   f'{icon("check" if ok else "x")}{e(step)}{tests}</span>')
     return f'<span class="gates">{"".join(out)}</span>'
 
 
 def tests_total(g):
     """How many tests a build's gates ran and passed, all steps together."""
-    try:
-        g = json.loads(g) if isinstance(g, str) else (g or {})
-    except ValueError:
-        return 0
-    return sum(int((s.get("tests") or {}).get("passed") or 0) for s in g.get("steps", []))
+    return sum(n or 0 for _, _, n, _ in steps_of(g))
 
 
 def play_form(build_id, target, label, cls="btn go", ic="play"):
@@ -236,9 +244,11 @@ def assets_of(b):
     if b["target"] != "linux" or not b["catalog"]:
         return []
     try:
-        assets = (json.loads(b["catalog"]) or {}).get("assets") or []
+        cat = json.loads(b["catalog"])
     except ValueError:
         return []
+    assets = cat.get("assets") if isinstance(cat, dict) else None
+    assets = [a for a in assets if isinstance(a, dict) and "id" in a and "name" in a] if isinstance(assets, list) else []
     return sorted(assets, key=lambda a: not a.get("new"))
 
 
@@ -826,7 +836,7 @@ def sessions_page(sh, plays, titles, games, people, game="", who=""):
     """Every ended session someone watched, newest first, narrowed by game and person."""
     def link(g, p, label, on):
         q = urllib.parse.urlencode({k: v for k, v in (("game", g), ("person", p)) if v})
-        return f'<a class="pick{" on" if on else ""}" href="/sessions{"?" + q if q else ""}">{label}</a>'
+        return f'<a class="pick{" on" if on else ""}" href="/sessions{e("?" + q) if q else ""}">{label}</a>'
     picks = ('<div class="picks"><span class="dim">Game</span>' + link("", who, "all", not game)
              + "".join(link(g, who, e(g), g == game) for g in games)
              + '<span class="dim">Played by</span>' + link(game, "", "anyone", not who)

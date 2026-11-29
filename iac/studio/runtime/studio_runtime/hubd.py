@@ -148,6 +148,10 @@ def log(msg):
     print(msg, flush=True)
 
 
+def _whole(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
 class Forbidden(Exception):
     pass
 
@@ -246,6 +250,12 @@ class Depot:
         if not self.has(m["object"]):
             raise BadRequest("upload the object first")
         mr = m.get("mr") or {}
+        # The portal draws its pages from these: an MR's number and a build's size are numbers,
+        # whatever a manifest says.
+        if not isinstance(mr, dict) or (mr and not (_whole(mr.get("iid")) and 0 < mr["iid"] < 10 ** 9)):
+            raise BadRequest("mr.iid is the MR's number")
+        if m.get("bytes") is not None and not (_whole(m["bytes"]) and 0 <= m["bytes"] < 10 ** 15):
+            raise BadRequest("bytes is the build's size")
         # The Stage catalogue is the game's own data, so the hub checks it again. A bad one costs
         # the build its Stage buttons, not its place in the depot.
         catalog = check_catalog(m["catalog"]) if m.get("catalog") is not None else None
