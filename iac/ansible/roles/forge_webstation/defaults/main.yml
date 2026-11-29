@@ -30,11 +30,15 @@ forge_webstation_webrtc_host: webstation-udp.studio
 forge_webstation_path: /streaming-forge/
 # The ROM library, mounted read-only from TrueNAS by nfs_client (host_vars/studio-forge.yml).
 forge_webstation_library: /mnt/gameroom
-# 8 of the Forge's 12 vCPUs and 8 GiB, for PS3 (RPCS3) and Xbox 360 (Xenia), which want 6+
-# threads and more than 3 GiB while they compile a game's code. The jf instances keep 4 and
-# 3 GiB. mem_limit is a ceiling, not a reservation: the play lane shares the Forge's 16 GiB.
+# 8 of the Forge's 12 vCPUs, for PS3 (RPCS3) and Xbox 360 (Xenia), which want 6+ threads
+# while they compile a game's code (both moved to the jf instances on 2026-11-29).
+# 10 GiB since 2026-11-29 for Switch (Eden): Tears of the Kingdom reached 7.65 GiB in the
+# container 15 minutes in, 6.35 GiB of it unreclaimable (Eden 3.2 GiB anon plus 3.2 GiB of
+# guest RAM in shmem; no swap), and it grows at area loads. 8 GiB left it ~1.5 GiB from an
+# OOM kill. mem_limit is a ceiling, not a reservation: the play lane shares the Forge's 16 GiB
+# (Surfs Ahoy is capped at 3 GiB, so 10 + 3 + ~1.5 for the VM still fits).
 forge_webstation_cpuset: "4-11"
-forge_webstation_mem_limit: 8g
+forge_webstation_mem_limit: 10g
 # Locked by the host firewall (forge_play_locked_bridges in group_vars/studio_forge.yml).
 forge_webstation_bridge: br-romm
 
