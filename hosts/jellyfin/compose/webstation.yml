@@ -3,10 +3,10 @@
 # (same emulators and cores per platform) and a launch takes the first free one
 # in config order, so instance 1 stays the warm one.
 #
-#   instance  container          /config     vCPUs  broker (RomM, LAN)      player path (Traefik)  media (UDP)
-#   1         romm-webstation    ../config   0-3    http://10.0.1.8:3010    /streaming             7787
-#   2         romm-webstation-2  ../config-2 4-7    http://10.0.1.8:3020    /streaming-2           7783
-#   3         romm-webstation-3  ../config-3 8-11   http://10.0.1.8:3030    /streaming-3           7784
+#   instance  container          /config     vCPUs      broker (RomM, LAN)      player path (Traefik)  media (UDP)
+#   1         romm-webstation    ../config   0-5        http://10.0.1.8:3010    /streaming             7787
+#   2         romm-webstation-2  ../config-2 4-9        http://10.0.1.8:3020    /streaming-2           7783
+#   3         romm-webstation-3  ../config-3 8-11,0-1   http://10.0.1.8:3030    /streaming-3           7784
 #
 # Media goes over UDP (Selkies WebRTC mode) since 2026-11-07: vault decision
 # 5-Decisions/2026-11-07_webstations-webrtc-udp. Each instance's UDP port is an idle
@@ -43,7 +43,7 @@ x-webstation-env: &webstation-env
   SELKIES_FRAMERATE: "60-60"
   # Encoders the sidebar offers; the first is the default. The image's own list
   # also has av1enc, vp8enc and vp9enc, which the 3060 Ti can't encode in hardware,
-  # so Selkies falls back to CPU encoders on the 4 vCPUs the emulator runs on. An
+  # so Selkies falls back to CPU encoders on the vCPUs the emulator runs on. An
   # AV1 session on instance 1 (2026-11-07) ran svt-av1 at 16 Mbps beside PPSSPP.
   # The Forge (RTX 5070 Ti, NVENC AV1) has its own template and keeps the full list.
   SELKIES_ENCODER: "h264enc,h265enc,jpeg"
@@ -134,7 +134,7 @@ x-webstation: &webstation
   #   labwc, Xwayland and pulseaudio.
   # Three caps of 5g overcommit jf on purpose (MetaVersig's call). Cemu sessions
   # on all three at once are the case to watch. CPU is bounded by each
-  # instance's own cpuset below (4 of jf's 12 vCPUs) instead of a CFS quota.
+  # instance's own cpuset below (6 of jf's 12 vCPUs, overlapping) instead of a CFS quota.
   mem_limit: 5g
   # If jf as a whole runs out, the kernel should kill a game, not Jellyfin,
   # qBittorrent or dockerd. Each container's own cap still applies first.
@@ -156,12 +156,16 @@ services:
   webstation:
     <<: *webstation
     container_name: romm-webstation
-    # Each instance gets its own 4 vCPUs. Unconfined, jf's kernel moved xemu's
-    # emulated-CPU thread across all 12 vCPUs ~150 times/s (cold caches every
-    # hop); held to 4 it moved ~44 times/s and got 98% of a vCPU instead of 90%
-    # (Halo, measured 2026-10-12). Jellyfin and arr still use all 12. On
-    # phoenix, jf itself is pinned to CCD0 (VM 108 affinity 0-7,16-23).
-    cpuset: "0-3"
+    # Each instance gets 6 of jf's 12 vCPUs, overlapping in a ring: 2 of its own
+    # plus 2 shared with each neighbour (1: 0-5, 2: 4-9, 3: 8-11,0-1), so no vCPU
+    # serves more than two instances. Since 2026-11-29, for PS3 (RPCS3 wants 6+
+    # threads); before that each had its own 4 (0-3, 4-7, 8-11).
+    # Why pin at all: unconfined, jf's kernel moved xemu's emulated-CPU thread
+    # across all 12 vCPUs ~150 times/s (cold caches every hop); held to 4 it moved
+    # ~44 times/s and got 98% of a vCPU instead of 90% (Halo, measured 2026-10-12).
+    # Jellyfin and arr still use all 12. jf is VM 108 on rogue (16 host threads,
+    # no host affinity) since 2026-10-24.
+    cpuset: "0-5"
     environment:
       <<: [*webstation-env, *webrtc-env]
       SUBFOLDER: /streaming/
@@ -183,7 +187,7 @@ services:
   webstation-2:
     <<: *webstation
     container_name: romm-webstation-2
-    cpuset: "4-7"
+    cpuset: "4-9"
     environment:
       <<: [*webstation-env, *webrtc-env]
       SUBFOLDER: /streaming-2/
@@ -203,7 +207,7 @@ services:
   webstation-3:
     <<: *webstation
     container_name: romm-webstation-3
-    cpuset: "8-11"
+    cpuset: "8-11,0-1"
     environment:
       <<: [*webstation-env, *webrtc-env]
       SUBFOLDER: /streaming-3/
