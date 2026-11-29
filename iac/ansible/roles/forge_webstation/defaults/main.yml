@@ -68,3 +68,14 @@ forge_webstation_bridge: br-romm
 # can rewrite config/xenia/xenia-edge.config.toml, so copy it first to go back. Empty: the
 # image's own build. ps3 and xbox360 stream from the Forge only, so jf has no override.
 forge_webstation_xenia_build: "20261127.1"
+
+# Azahar (3DS) build the wrapper bin/azahar-xcb runs (AZAHAR_APPRUN), newer than the image's
+# 2126.2, whose OpenGL renderer has a slowdown (broken surface recycling since 2126.1, fixed in
+# 2127.1). Copied by hand like Xenia: fetch
+# github.com/azahar-emu/azahar/releases/download/<build>/azahar.AppImage, check its sha256
+# against the release's digest, put it in config/azahar-<build>/ and run
+# `./azahar.AppImage --appimage-extract` there as the container's user (1000). The role checks
+# that config/azahar-<build>/squashfs-root/AppRun is in place. 2127.0 and later rebuild the
+# shader cache once. Empty: the image's own build (the wrapper also falls back to it when the
+# extracted copy is missing).
+forge_webstation_azahar_build: "2127.1"
