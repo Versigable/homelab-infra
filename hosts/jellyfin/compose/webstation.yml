@@ -53,6 +53,18 @@ x-webstation-env: &webstation-env
   # Azahar's bundled Qt picks native Wayland, where frames never reach the
   # window on NVIDIA; the wrapper forces XWayland (see config/webstation/bin).
   AZAHAR_BIN: /opt/webstation-bin/azahar-xcb
+  # PS3 (RPCS3) and Xbox 360 (Xenia Edge), as on the Forge (roles/forge_webstation).
+  # The broker presses ctrl+alt+1 for a save state by default; RPCS3 0.0.43 binds that
+  # to gw_savestate_1, which *boots* state 1, so nothing was saved, and the 60 s wait
+  # outlasted RomM's 45 s exit timeout, losing the game's own saves too. Ctrl+S is the
+  # save; 30 s keeps the exit inside RomM's window.
+  RPCS3_SAVE_STATE_KEY: "ctrl+s"
+  RPCS3_STATE_WAIT: "30"
+  # Xenia Edge 20261127.1, newer than the image's edge@9a84c1d3c, which crashes Halo 3
+  # on its cache-partition autosave. Each instance has its own extracted copy in
+  # /config (put there by hand from the Forge's, like the PS3 firmware and the
+  # signed-in Xenia profile, which live in /config too).
+  XENIA_BIN: /config/xenia-edge-20261127.1/squashfs-root/AppRun
   # Keep WebRTC settings (SELKIES_RTC_CONFIG_JSON, SELKIES_TURN_*, SELKIES_STUN_*,
   # SELKIES_WEBRTC_PUBLIC_IP) out of this block; they go in webrtc-env below. The
   # image's init-selkies-config treats any of them as "WebRTC configured" and then
