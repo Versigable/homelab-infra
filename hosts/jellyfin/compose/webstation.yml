@@ -126,7 +126,8 @@ x-webstation: &webstation
   restart: unless-stopped
   shm_size: "1gb"
   # Memory cap so one runaway game can't starve the other two sessions or
-  # Jellyfin (jf has 16 GiB). A real xemu or Azahar session peaked at 1.86 GiB,
+  # Jellyfin (jf has 24 GiB since 2026-11-29; instance 3 overrides this to 10g
+  # for Switch, so the caps add up to 20g). A real xemu or Azahar session peaked at 1.86 GiB,
   # Selkies included, under the old 3g. Raised to 5g on 2026-11-28 for Wii U
   # (Cemu):
   # - MK8 at its title screen on jf 3 peaked at 2.80 GiB;
@@ -208,6 +209,14 @@ services:
     <<: *webstation
     container_name: romm-webstation-3
     cpuset: "8-11,0-1"
+    # Instance 3 is jf's Switch (Eden) station since 2026-11-29: RomM's switch pool is
+    # the Forge, then this one, so two Switch sessions can run at once. Eden needs more
+    # than the 5g above: Tears of the Kingdom reached 7.65 GiB on the Forge 15 minutes in
+    # (6.35 GiB unreclaimable: Eden's own 3.2 plus 3.2 of guest RAM in shmem) and peaked
+    # at 5.24 GiB here by its intro. Keys and firmware sit in this instance's /config.
+    # jf VM 108 went 16 -> 24 GiB for it (by hand on rogue, like the 16 GiB step).
+    mem_limit: 10g
+    memswap_limit: 10g
     environment:
       <<: [*webstation-env, *webrtc-env]
       SUBFOLDER: /streaming-3/
