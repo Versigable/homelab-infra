@@ -161,6 +161,9 @@ ICONS = {
     "wave": '<path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 10v4"/>',
     "spark": '<path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/>',
     "warn": '<path d="M12 4l9 16H3zM12 10v4M12 17v.5"/>',
+    "back": '<path d="M19 12H5M11 6l-6 6 6 6"/>',
+    "full": '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+    "again": '<path d="M20 12a8 8 0 11-2.6-5.9M20 4v5h-5"/>',
 }
 
 LOGO = ('<svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="ember" x1="0" y1="0" x2="1" y2="1">'
@@ -370,9 +373,27 @@ class Shell:
         return (f'<a class="slots" href="/#forge" title="{text}"><span class="pips">{pips}</span>'
                 f'<span class="n">{len(used)}/{self.slots}</span><span class="sr">{text}</span></a>')
 
+    def mine(self):
+        """This person's running session, if they have one."""
+        return next((s for s in self.active if s["person"] == self.person), None)
+
+    def now_playing(self):
+        """A strip under the frame's top on every page while this person has a session: what it
+        is, the way back to it, and End. Not on the session's own page, which says all of it."""
+        s = self.mine()
+        if not s or self.path == f'/s/{s["id"]}':
+            return ""
+        live = s["state"] == "live"
+        return (f'<aside class="nowplaying" data-sid="{e(s["id"])}" aria-label="Your session"><span class="lamp"></span>'
+                f'<span class="what">Your session: <strong>{e(s["game"])}</strong>{e(opened_text(s))} is '
+                f'<span class="state">{e(s["state"])}</span> on slot s{int(s["slot"])}</span>'
+                f'<a class="btn sm go" href="/s/{e(s["id"])}">{icon("play")}{"Back to the game" if live else "Open it"}</a>'
+                f'{end_form(s["id"], "End session", "btn sm end")}</aside>')
+
     def heard_line(self):
         out = []
-        for name, _kind, _owner, secs in self.heard:
+        for name, kind, _owner, secs in self.heard:
+            name = "the Forge" if kind == "forge" else name
             if secs is None:
                 out.append(f'<span class="hb off" title="Not heard from since the hub started">{icon("dot")}{e(name)}</span>')
             else:
@@ -381,7 +402,18 @@ class Shell:
                            f'{icon("dot")}{e(name)}{f" · quiet {span(secs)}" if quiet else ""}</span>')
         return "".join(out)
 
-    def page(self, title, body, head="", cls=""):
+    def page(self, title, body, head="", cls="", bare=False):
+        """A page in the frame. bare: the body alone fills the window (a running session, which
+        brings its own bar)."""
+        script = f'<script src="{self.script[0]}" integrity="{self.script[1]}" defer></script>' if self.script else ""
+        marks = f' data-stamp="{e(self.stamp)}"' + (f' data-live="{e(self.live)}"' if self.live else "") if self.script else ""
+        top = f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark">
+<title>{e(title)}</title><link rel="icon" type="image/svg+xml" href="{self.static("favicon.svg")}">
+<link rel="stylesheet" href="{self.static("portal.css")}">{script}{head}</head>
+<body class="{cls}"{marks}>"""
+        if bare:
+            return f"{top}{body}</body></html>"
         here = nav_of(self.path)
         links = "".join(f'<a href="{href}"{" class=on aria-current=page" if href == here else ""}>{icon(ic)}<span>{label}</span></a>'
                         for href, label, ic in NAV)
@@ -392,19 +424,13 @@ class Shell:
         keep = self.keep
         kept = (f'Builds are kept {keep["build"]} days, recordings {keep["session"]}, prototypes {keep["prototype"]}.'
                 if keep else "")
-        script = f'<script src="{self.script[0]}" integrity="{self.script[1]}" defer></script>' if self.script else ""
-        marks = f' data-stamp="{e(self.stamp)}"' + (f' data-live="{e(self.live)}"' if self.live else "") if self.script else ""
-        return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark">
-<title>{e(title)}</title><link rel="icon" type="image/svg+xml" href="{self.static("favicon.svg")}">
-<link rel="stylesheet" href="{self.static("portal.css")}">{script}{head}</head>
-<body class="{cls}"{marks}><a class="skip" href="#main">Skip to the page</a>
-<header class="top"><a class="brand" href="/" aria-label="Studio, the overview">{LOGO}<span>Studio</span></a>
+        return f"""{top}<a class="skip" href="#main">Skip to the page</a>
+<div class="frametop"><header class="top"><a class="brand" href="/" aria-label="Studio, the overview">{LOGO}<span>Studio</span></a>
 <nav class="nav" aria-label="Studio">{links}</nav>
 <form class="find" action="/search" role="search">{icon("search")}<input type="search" name="q" value="{e(self.query)}"
  placeholder="Find a game, an MR, something said…" aria-label="Find in the studio" autocomplete="off" maxlength="80"></form>
 {self.meter()}{term}<span class="me" title="Signed in through Authentik">{avatar(self.person)}<span>{e(self.person)}</span></span>
-</header><main id="main">{body}</main>
+</header>{self.now_playing()}</div><main id="main">{body}</main>
 <footer class="foot"><span class="hbs">{self.heard_line()}</span><span>{kept}</span>
 <span class="dim">studio-hubd {e(self.version)}</span></footer></body></html>"""
 
@@ -903,11 +929,18 @@ def search_page(sh, q, found):
     return "".join(out)
 
 
-def places(ws, protos, plays, cell_owner=None):
+def places(ws, protos, plays, cell_owner=None, mine=None):
     """Where a person can go and what they can play, as plain text for the script's go-to list:
     {"k": kind, "t": title, "s": a second line, "u": address} and, for a build that can be
-    played, {"post": the Play form's address}. The script shows these as text."""
-    out = [{"k": "page", "t": label, "u": href} for href, label, _ in NAV]
+    played, {"post": the Play form's address}. The script shows these as text. mine: the
+    person's running session, which comes first: the way back to it, and its end."""
+    out = []
+    if mine:
+        what = f'{mine["game"]}{opened_text(mine)}'
+        where = f'{mine["state"]} on slot s{int(mine["slot"])}'
+        out += [{"k": "mine", "t": f"Back to your session: {what}", "s": where, "u": f'/s/{mine["id"]}'},
+                {"k": "end", "t": f"End your session: {what}", "s": where, "post": f'/s/{mine["id"]}/end'}]
+    out += [{"k": "page", "t": label, "u": href} for href, label, _ in NAV]
     if cell_owner:
         out.append({"k": "term", "t": "Your cell's terminal", "s": f"cell-{cell_owner}", "u": f"/term/{cell_owner}/"})
 
@@ -952,8 +985,8 @@ def session_what(s):
     return f'{e(s["game"])} {rev(s["revision"])}{e(opened_text(s))}'
 
 
-def end_form(sid, label="End the session"):
-    return f'<form method="post" action="/s/{e(sid)}/end"><button class="btn end">{icon("stop")}{label}</button></form>'
+def end_form(sid, label="End the session", cls="btn end"):
+    return f'<form method="post" action="/s/{e(sid)}/end"><button class="{cls}">{icon("stop")}{label}</button></form>'
 
 
 def starting_page(s, sid):
@@ -966,21 +999,44 @@ def starting_page(s, sid):
     return (f'<div class="launch"><div class="ring" aria-hidden="true"></div>'
             f'<p class="eyebrow">Slot s{int(s["slot"])} · {e(s["state"])}</p>'
             f'<h1>Starting {session_what(s)} on the Forge…</h1><ol class="track">{track}</ol>'
-            f'<p class="dim">This page refreshes itself, and opens the stream when it\'s live.</p>'
+            f'<p class="dim">This page refreshes itself, and shows the game when it\'s live.</p>'
             f'<div class="note">{icon("mic")}<div>{MIC}</div></div>{end_form(sid)}</div>')
 
 
-def live_page(s, sid, idle_minutes):
-    stream = f'/play/s{int(s["slot"])}/'
-    return (f'<div class="launch live"><div class="ring" aria-hidden="true"></div>'
-            f'<p class="eyebrow">Slot s{int(s["slot"])} · live</p>'
-            f'<h1>{session_what(s)} is live on slot s{int(s["slot"])}</h1>'
-            f'<p><a class="btn go big" href="{stream}">{icon("play")}Open the stream</a> '
-            f'<span class="dim">(opening now)</span></p>'
-            f'<div class="note">{icon("mic")}<div>{MIC}</div></div>'
-            f'<p class="dim">It ends after {int(idle_minutes)} minutes with nobody watching. Come back here to end it '
-            f'sooner.</p>'
-            f"{end_form(sid)}</div>")
+# What the stream may ask the browser for, inside its frame: sound, a full screen, a gamepad, the
+# clipboard, the keyboard's layout, and the microphone its side menu switches on.
+STREAM_ALLOW = "autoplay; fullscreen; gamepad; microphone; clipboard-read; clipboard-write; keyboard-map; screen-wake-lock"
+
+
+def player_page(s, sid, idle_minutes, cap_hours, mr_title=None):
+    """A running session: the stream fills the window, under a bar of the studio's own with the
+    ways out. Leaving keeps the session; End ends it and shows what was recorded. Everything in
+    the bar is a link or a form; the script adds the full screen and the running time."""
+    slot = int(s["slot"])
+    stream = f"/play/s{slot}/"
+    work = f'/g/{e(s["game"])}/' + (f'mr/{int(s["mr_iid"])}' if s["mr_iid"] else f'r/{e(s["revision"])}')
+    name = f'!{int(s["mr_iid"])} {e(mr_title or "")}'.strip() if s["mr_iid"] else "no MR"
+    since = when(s["live_at"] or s["at"])
+    ends = when(s["at"]) + dt.timedelta(hours=cap_hours)
+    return (f'<header class="gamebar"><a class="btn sm leave" href="/" title="Back to the studio. The session keeps running: '
+            f'come back to it from any page, or end it there.">{icon("back")}{LOGO}<span>Studio</span></a>'
+            f'<div class="np">{game_tile(s["game"])}<div class="t"><strong>{e(s["game"])}</strong>{e(opened_text(s))} '
+            f'<a href="{work}" title="This build&#39;s page. The session keeps running.">{name}</a> {rev(s["revision"])}</div></div>'
+            f'<span class="livechip" title="It ends after {int(idle_minutes)} minutes with nobody watching, and {cap_hours:g} '
+            f'hours after it started."><span class="lamp"></span>live · s{slot}'
+            f'<span class="elapsed" data-since="{e(since.isoformat())}" data-ends="{e(ends.isoformat())}"> · since '
+            f'{here(since):%H:%M}</span></span>'
+            f'<span class="recnote" title="Recorded: the game&#39;s screen and sound. Your voice too, once you turn the '
+            f'microphone on in the stream&#39;s side menu; it&#39;s off until you do.">{icon("film")}<span>recorded</span>'
+            f'<span class="mic">{icon("mic")}mic: in the stream&#39;s side menu</span></span>'
+            f'<span class="grow"></span>'
+            f'<a class="btn sm" href="{stream}" target="stream" title="Load the stream again. The game keeps its place.">'
+            f'{icon("again")}<span>Reload</span></a>'
+            f'<button class="btn sm" type="button" data-act="full" hidden title="The game fills the screen. Esc comes back; '
+            f'F11 fills the screen too, and leaves Esc to the game.">{icon("full")}<span>Full screen</span></button>'
+            f'{end_form(sid, "End<span> session</span>", "btn sm end")}</header>'
+            f'<iframe class="stream" name="stream" data-sid="{e(sid)}" title="{e(s["game"])}, streamed from the Forge" '
+            f'src="{stream}" allow="{STREAM_ALLOW}" allowfullscreen></iframe>')
 
 
 def said_list(s, sid, lines, shift):
@@ -1067,9 +1123,11 @@ def marks(s, sid, lines, said_shift, events, events_shift):
             f'<div class="scale"><span>0:00</span><span>{clock(total / 2)}</span><span>{clock(total)}</span></div></div>')
 
 
-def ended_page(sh, s, sid, start, lines, said_shift, said_note, events, events_shift, wait, keep_days, mr_title=None):
+def ended_page(sh, s, sid, start, lines, said_shift, said_note, events, events_shift, wait, keep_days, mr_title=None,
+               again=None):
     """An ended session: its recording, what was said, what happened, what was tuned.
-    start: where ?t= asks the recording to begin. wait: the recording is still on its way."""
+    start: where ?t= asks the recording to begin. wait: the recording is still on its way.
+    again: the build's number while the depot still has it, for playing it once more."""
     mine = s["person"] == sh.person
     err = f'<pre class="err">{e(s["error"])}</pre>' if s["error"] and mine else ""
     where = [("Sessions", "/sessions"), (e(s["game"]), f'/g/{e(s["game"])}')]
@@ -1109,11 +1167,12 @@ def ended_page(sh, s, sid, start, lines, said_shift, said_note, events, events_s
         panels.append(("tuned", "Tuned on the Stage", "sliders", tuned))
     side = "".join(f'<section class="panel" id="{pid}"><h2>{icon(ic)}{name}</h2>{body}</section>'
                    for pid, name, ic, body in panels)
-    links = [f'<a class="btn sm" href="/g/{e(s["game"])}/r/{e(s["revision"])}">{icon("cube")}Back to the build</a>']
+    links = [play_form(again, s["open_target"] or "game", "Play again" if mine else "Play this build", "btn sm go")] if again else []
+    links.append(f'<a class="btn sm" href="/g/{e(s["game"])}/r/{e(s["revision"])}">{icon("cube")}Back to the build</a>')
     if s["log"]:
         links.append(f'<a class="btn sm" href="/s/{e(sid)}/player.log">{icon("file")}The player log</a>')
     return (head + f'<div class="theater{"" if side else " alone"}">'
-                   f'<div class="screen">{screen}<p class="row">{"".join(links)}</p></div>'
+                   f'<div class="screen">{screen}<div class="row">{"".join(links)}</div></div>'
             f'{f"<aside>{side}</aside>" if side else ""}</div>')
 
 
