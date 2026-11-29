@@ -56,6 +56,13 @@ from this hostname (the play streams and the cells' terminals share it), and Tru
 the script can't turn a title or a transcript into markup. The page that frames a prototype
 runs no script at all.
 
+Playing: a running session's page (/s/<id>, its person's alone) is the stream itself, in a frame
+that fills the window under a bar of the portal's own: back to the studio (the session keeps
+running), this build's page, how long it has run, and End. Its policy lets it frame that one
+slot's stream path and nothing else. The stream is the Forge's fixed Selkies page, which this
+hostname already serves; the portal's script never reaches into it. Every other page of the
+person's shows a strip with the way back to the session and its End.
+
 State on the depot disk (/srv/depot): objects/<ab>/<sha256>, tmp/, and depot.db (SQLite).
 MR builds expire after build_days; an object goes once no build and no session refers to it.
 """
@@ -820,16 +827,18 @@ PAGE_CSP = ("default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self
             "form-action 'self'; base-uri 'none'")
 
 
-def script_csp(origin, script):
+def script_csp(origin, script, frame=None):
     """PAGE_CSP for a page that runs the portal's script: that one file, named by its whole
     address (which has its content's hash in it), and the two addresses it may read. No inline
     script, no eval, and no other file, not even from this hostname: the play streams and the
     cells' terminals share it. And Trusted Types: nothing on the page may turn text into markup
-    or script, so what the script shows is elements and text or it doesn't run."""
+    or script, so what the script shows is elements and text or it doesn't run. frame: the one
+    path this page may show in a frame (a running session's own stream), or none at all."""
     origin = origin.rstrip("/")
     return ("default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; media-src 'self'; "
             f"script-src {origin}{script}; connect-src {origin}/live.json {origin}/index.json; "
-            "form-action 'self'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types 'none'")
+            + (f"frame-src {origin}{frame}; " if frame else "")
+            + "form-action 'self'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types 'none'")
 # A prototype's file is code an agent wrote, so it gets the tightest answer a browser will
 # honour. "sandbox" without allow-same-origin gives the page an origin of its own that matches
 # nothing: no portal cookies, pages or storage; no forms, pop-ups or leaving the frame. The rest
@@ -909,16 +918,20 @@ class PortalHandler(http.server.BaseHTTPRequestHandler):
                         self.person in self.cell_owners(), self.heard(), VERSION,
                         {"build": d.build_days, "session": d.session_days, "prototype": d.prototype_days}, query)
 
-    def page(self, title, body, code=200, head="", csp=None, sh=None, live=""):
+    def page(self, title, body, code=200, head="", csp=None, sh=None, live="", stream=None):
         """A page in the frame. It runs the portal's script unless it's given a policy of its own
         (the page that frames a prototype has one, and runs none). live "auto": the script may
-        reload this page by itself when the studio changes."""
+        reload this page by itself when the studio changes. stream: a running session's stream,
+        which this page alone may show in a frame; it then fills the window under its own bar."""
         sh = sh or self.shell()
         static = self.server.static
         if csp is None and SCRIPT in static.files:
             sh.script, sh.stamp, sh.live = (static.url(SCRIPT), static.files[SCRIPT][3]), self.stamp(), live
-            csp = script_csp(self.server.cfg["portal_url"], static.url(SCRIPT))
-        self.send(code, sh.page(title if title == "Studio" else f"{title} · Studio", body, head), csp=csp)
+            csp = script_csp(self.server.cfg["portal_url"], static.url(SCRIPT), stream)
+        elif csp is None and stream:
+            csp = PAGE_CSP + f"; frame-src {self.server.cfg['portal_url'].rstrip('/')}{stream}"
+        self.send(code, sh.page(title if title == "Studio" else f"{title} · Studio", body, head,
+                                cls="player" if stream else "", bare=bool(stream)), csp=csp)
 
     def json(self, obj):
         self.send(200, json.dumps(obj), "application/json", csp="default-src 'none'")
@@ -1194,8 +1207,9 @@ class PortalHandler(http.server.BaseHTTPRequestHandler):
 
     def index_json(self):
         """Where a person can go, and what they can play, as text for the script's go-to list."""
+        mine = next((s for s in self.server.broker.active() if s["person"] == self.person), None)
         self.json({"items": ui.places(ui.work(self.builds(), self.plays()), self.prototypes(), self.plays(limit=30),
-                                      self.person if self.person in self.cell_owners() else None)})
+                                      self.person if self.person in self.cell_owners() else None, mine)})
 
     def games_page(self):
         sh = self.shell()
@@ -1275,10 +1289,13 @@ class PortalHandler(http.server.BaseHTTPRequestHandler):
         if not s or (s["person"] != self.person and s["state"] in ACTIVE):
             return self.missing("No such session of yours")
         if s["state"] == "live":
-            stream = f'/play/s{s["slot"]}/'
-            idle = self.server.broker.idle.total_seconds() // 60
-            return self.page(f"Playing {s['game']}", ui.live_page(s, sid, idle),
-                             head=f'<meta http-equiv="refresh" content="1;url={stream}">')
+            # The stream in this page, under the studio's own bar: the ways out are on the page
+            # the person is playing on. Only this slot's stream may be framed here.
+            b = self.server.broker
+            title = self.titles().get((s["game"], s["mr_iid"])) if s["mr_iid"] else None
+            return self.page(f"Playing {s['game']}",
+                             ui.player_page(s, sid, b.idle.total_seconds() // 60, b.cap.total_seconds() / 3600, title),
+                             stream=f'/play/s{int(s["slot"])}/')
         if s["state"] in ACTIVE:
             return self.page(f"Starting {s['game']}", ui.starting_page(s, sid), head='<meta http-equiv="refresh" content="2">')
         return self.ended_page(s, sid)
@@ -1308,9 +1325,10 @@ class PortalHandler(http.server.BaseHTTPRequestHandler):
         wait = bool(not s["recording"] and not s["files_at"] and s["ended_at"]
                     and (now() - dt.datetime.fromisoformat(s["ended_at"])).total_seconds() < 600)
         title = self.titles().get((s["game"], s["mr_iid"])) if s["mr_iid"] else None
+        again = self.rows("SELECT id FROM builds WHERE id=? AND target='linux'", (s["build"],))
         sh = self.shell()
         body = ui.ended_page(sh, s, sid, start, lines, said_shift, said_note, events, events_shift, wait,
-                             depot.session_days, title)
+                             depot.session_days, title, again[0]["id"] if again else None)
         return self.page(f"{s['game']} ended", body, head='<meta http-equiv="refresh" content="5">' if wait else "", sh=sh)
 
     def prototype_file(self, game, issue, version):

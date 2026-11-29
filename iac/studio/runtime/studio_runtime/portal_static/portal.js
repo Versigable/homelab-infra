@@ -7,6 +7,9 @@
      - a session's card plays a few seconds under the pointer
      - Ctrl+K (or /): go to anything, or press Play, from the keyboard; g then o g s p a
      - the play slots and "the studio changed" without reloading; what's new since last visit
+     - your own session: a strip with the way back and End on every page as it starts and ends
+     - a running session's page: the keyboard goes to the game, the full screen, how long it has
+       run, and the session's own page the moment it ends
 
    It never writes markup: everything it shows is built as elements and text. */
 (() => {
@@ -152,10 +155,11 @@
   }
 
   // --- go to anything ----------------------------------------------------------------------------
-  const KINDS = { page: "page", play: "play", mr: "MR", build: "build", game: "game", proto: "prototype", session: "session", term: "cell" };
+  const KINDS = { page: "page", play: "play", mr: "MR", build: "build", game: "game", proto: "prototype", session: "session", term: "cell",
+    mine: "playing", end: "end" };
   let pal = null, box = null, list = null, items = null, shown = [], at = 0;
   const go = (it) => {
-    if (it.post && /^\/play\/\d+$/.test(it.post)) {
+    if (it.post && /^\/(play\/\d+|s\/[0-9a-f]{16}\/end)$/.test(it.post)) {
       const f = body.appendChild(el("form"));
       f.method = "post";
       f.action = it.post;
@@ -201,7 +205,10 @@
       }
       box.addEventListener("input", () => { at = 0; draw(); });
       box.addEventListener("keydown", (ev) => {
-        if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+        if (ev.key === "Escape") {          // one Esc closes it, typed-in or not
+          ev.preventDefault();
+          pal.close();
+        } else if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
           ev.preventDefault();
           at = (at + (ev.key === "ArrowDown" ? 1 : shown.length - 1)) % Math.max(shown.length, 1);
           mark();
@@ -227,6 +234,55 @@
   const find = $(".find");
   if (find) find.append(el("kbd", "", navigator.platform.startsWith("Mac") ? "⌘K" : "Ctrl K"));
 
+  // --- a running session: the stream in this page, under the studio's bar ----------------------
+  const stream = $("iframe.stream");
+  if (stream) {
+    // The game takes the keyboard: when the stream loads, and again after anything on the bar.
+    const hand = () => { if (!$("dialog[open]")) stream.focus(); };
+    stream.addEventListener("load", hand);
+    hand();
+    $(".gamebar")?.addEventListener("click", (ev) => { if (!ev.target.closest("a, form")) hand(); });
+    document.addEventListener("keydown", (ev) => {
+      if (document.activeElement === body && !ev.ctrlKey && !ev.metaKey) hand();
+    });
+    // The full screen: the page's own, with the bar put away. Where the browser can hold Esc for
+    // the page (it then says how to leave), Esc goes to the game.
+    const full = $("[data-act=full]");
+    if (full && document.fullscreenEnabled) {
+      full.hidden = false;
+      if (navigator.keyboard?.lock) full.title = "The game fills the screen, and Esc goes to the game. Hold Esc to come back.";
+      full.addEventListener("click", () => {
+        if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+        else {
+          document.documentElement.requestFullscreen()
+            .then(() => navigator.keyboard?.lock?.(["Escape"])).catch(() => {});
+        }
+      });
+      document.addEventListener("fullscreenchange", () => {
+        if (!document.fullscreenElement) navigator.keyboard?.unlock?.();
+        hand();
+      });
+    }
+    // How long it has run; near its end, how long is left.
+    const run = $(".elapsed[data-since]");
+    const since = run ? new Date(run.dataset.since) : NaN, ends = run ? new Date(run.dataset.ends) : NaN;
+    const mmss = (s) => {
+      s = Math.max(0, Math.floor(s));
+      const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), ss = String(s % 60).padStart(2, "0");
+      return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+    };
+    const tick = () => {
+      const left = (ends - Date.now()) / 1000;
+      const soon = left < 300;
+      run.textContent = soon ? ` · ends in ${mmss(left)}` : ` · ${mmss((Date.now() - since) / 1000)}`;
+      run.parentElement.classList.toggle("soon", soon);
+    };
+    if (run && !isNaN(since) && !isNaN(ends)) {
+      tick();
+      setInterval(tick, 1000);
+    }
+  }
+
   // --- the keys ----------------------------------------------------------------------------------
   let keys = null, lead = 0;
   function help() {
@@ -249,7 +305,8 @@
       palette();
       return;
     }
-    if (typing() || ev.ctrlKey || ev.metaKey || ev.altKey || $("dialog[open]")) return;
+    // Beside a running game, a stray letter mustn't leave the page: the keys below are off there.
+    if (stream || typing() || ev.ctrlKey || ev.metaKey || ev.altKey || $("dialog[open]")) return;
     if (ev.key === "/") { ev.preventDefault(); palette(); }
     else if (ev.key === "?") help();
     else if (Date.now() - lead < 1200 && PLACES[ev.key]) location.href = PLACES[ev.key];
@@ -259,7 +316,7 @@
   // --- the studio as it changes ------------------------------------------------------------------
   const stamp = body.dataset.stamp;
   if (stamp) {
-    let fails = 0, timer = 0, told = false, pill = null;
+    let fails = 0, timer = 0, told = false;
     const meter = (j) => {
       const m = $(".slots");
       if (!m || !Array.isArray(j.used)) return;
@@ -268,19 +325,41 @@
       if (n) n.textContent = `${j.used.length}/${j.slots}`;
       m.title = `${j.used.length} of ${j.slots} play slots in use`;
     };
+    // The strip under the frame's top (the page draws it when it's loaded during a session):
+    // here it appears when a session starts elsewhere, follows its state, and goes when it ends.
     const mine = (j) => {
-      const s = j.mine;
-      if (!s || location.pathname === `/s/${s.id}` || !/^[0-9a-f]{16}$/.test(s.id)) {
-        pill?.remove();
-        pill = null;
+      const s = j.mine, top = $(".frametop");
+      let strip = $(".nowplaying");
+      if (!top || !s || location.pathname === `/s/${s.id}` || !/^[0-9a-f]{16}$/.test(s.id)) {
+        strip?.remove();
         return;
       }
-      if (!pill) {
-        pill = el("a", "pill");
-        (tray = tray || body.appendChild(el("div", "toasts"))).prepend(pill);
+      if (strip && strip.dataset.sid !== s.id) {
+        strip.remove();
+        strip = null;
       }
-      pill.href = `/s/${s.id}`;
-      pill.textContent = `Your session of ${s.game} is ${s.state} on slot s${s.slot}. Open it`;
+      if (!strip) {
+        strip = el("aside", "nowplaying");
+        strip.dataset.sid = s.id;
+        strip.setAttribute("aria-label", "Your session");
+        const what = el("span", "what", "Your session: ");
+        what.append(el("strong", "", String(s.game)), " is ", el("span", "state"), ` on slot s${+s.slot}`);
+        const back = el("a", "btn sm go");
+        back.href = `/s/${s.id}`;
+        const end = el("form");
+        end.method = "post";
+        end.action = `/s/${s.id}/end`;
+        end.append(el("button", "btn sm end", "End session"));
+        strip.append(el("span", "lamp"), what, back, end);
+        top.append(strip);
+      }
+      const state = $(".state", strip), back = $("a.btn", strip);
+      if (state && back && state.textContent !== s.state) {
+        state.textContent = String(s.state);
+        const label = s.state === "live" ? "Back to the game" : "Open it";
+        const text = [...back.childNodes].find((n) => n.nodeType === 3);
+        if (text) text.textContent = label; else back.append(label);
+      }
     };
     const busy = () => {
       let open = false;
@@ -296,7 +375,12 @@
           fails = 0;
           meter(j);
           mine(j);
-          if (j.stamp !== stamp && !told) {
+          if (stream) {
+            // The session ended (its person, the idle limit, the cap, the Forge): its own page
+            // now has the reason and the recording. Nothing else interrupts a game.
+            const s = j.mine;
+            if (!s || s.id !== stream.dataset.sid || s.state !== "live") { location.replace(location.pathname); return; }
+          } else if (j.stamp !== stamp && !told) {
             if (body.dataset.live === "auto" && !busy() && scrollY < 500) { location.reload(); return; }
             told = true;
             toast("The studio changed: something was built, played or published.", "Show it", () => location.reload(), true);
