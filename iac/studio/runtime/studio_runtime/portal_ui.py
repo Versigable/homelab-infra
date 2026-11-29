@@ -9,7 +9,8 @@ a timeline's fields, what a speech model heard) is text to the browser and never
 goes through e(). A link out of the portal is followed only when it's https.
 
 The look lives in portal_static/portal.css. The pages work with no script at all: every action
-is a link or a form.
+is a link or a form. portal_static/portal.js, when studio-hubd lets a page run it, only adds
+to that (see its head); the page that frames a prototype never runs it.
 """
 
 import datetime as dt
@@ -354,6 +355,9 @@ class Shell:
         self.has_cell, self.heard, self.version = has_cell, list(heard), version
         self.keep = keep or {}
         self.query = query
+        # Set by studio-hubd for a page that runs the portal's script: its address and hash, the
+        # mark of what the pages show, and whether the script may reload this page by itself.
+        self.script, self.stamp, self.live = None, "", ""
 
     def forge(self):
         """The Forge's line among those heard from: (name, kind, owner, seconds) or None."""
@@ -388,11 +392,13 @@ class Shell:
         keep = self.keep
         kept = (f'Builds are kept {keep["build"]} days, recordings {keep["session"]}, prototypes {keep["prototype"]}.'
                 if keep else "")
+        script = f'<script src="{self.script[0]}" integrity="{self.script[1]}" defer></script>' if self.script else ""
+        marks = f' data-stamp="{e(self.stamp)}"' + (f' data-live="{e(self.live)}"' if self.live else "") if self.script else ""
         return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark">
 <title>{e(title)}</title><link rel="icon" type="image/svg+xml" href="{self.static("favicon.svg")}">
-<link rel="stylesheet" href="{self.static("portal.css")}">{head}</head>
-<body class="{cls}"><a class="skip" href="#main">Skip to the page</a>
+<link rel="stylesheet" href="{self.static("portal.css")}">{script}{head}</head>
+<body class="{cls}"{marks}><a class="skip" href="#main">Skip to the page</a>
 <header class="top"><a class="brand" href="/" aria-label="Studio, the overview">{LOGO}<span>Studio</span></a>
 <nav class="nav" aria-label="Studio">{links}</nav>
 <form class="find" action="/search" role="search">{icon("search")}<input type="search" name="q" value="{e(self.query)}"
@@ -895,6 +901,44 @@ def search_page(sh, q, found):
     if q and not n:
         out.append(empty("Nothing matches. What's searched: names, titles, revisions, people, and transcripts.", "search"))
     return "".join(out)
+
+
+def places(ws, protos, plays, cell_owner=None):
+    """Where a person can go and what they can play, as plain text for the script's go-to list:
+    {"k": kind, "t": title, "s": a second line, "u": address} and, for a build that can be
+    played, {"post": the Play form's address}. The script shows these as text."""
+    out = [{"k": "page", "t": label, "u": href} for href, label, _ in NAV]
+    if cell_owner:
+        out.append({"k": "term", "t": "Your cell's terminal", "s": f"cell-{cell_owner}", "u": f"/term/{cell_owner}/"})
+
+    def name(w):
+        if w["iid"]:
+            return f'{w["game"]} !{w["iid"]} {w["title"] or ""}'.strip()
+        return f'{w["game"]} {w["latest"]["revision"][:10]}'
+
+    for w in ws:
+        if w["linux"] and w["state"] == "opened":
+            out.append({"k": "play", "t": f"Play {name(w)}", "s": f'the newest build, {age(w["linux"]["at"])}',
+                        "post": f'/play/{int(w["linux"]["id"])}'})
+    for g in game_summaries(ws, plays, protos):
+        out.append({"k": "game", "t": g["game"], "s": f'{g["open"]} open · {count(len(g["builds"]), "build")}',
+                    "u": f'/g/{g["game"]}'})
+    for w in ws:
+        b = w["latest"]
+        if w["iid"]:
+            out.append({"k": "mr", "t": name(w), "s": f'{STATES.get(w["state"], ("no MR",))[0]} · built {age(b["at"])}',
+                        "u": f'/g/{w["game"]}/mr/{int(w["iid"])}'})
+        else:
+            out.append({"k": "build", "t": name(w), "s": f'no MR · built {age(b["at"])}', "u": f'/g/{w["game"]}/r/{b["revision"]}'})
+    for p in protos:
+        out.append({"k": "proto", "t": f'{p["game"]} #{p["issue"]} {p["title"]}',
+                    "s": f'prototype v{p["version"]} · {age(p["at"])}', "u": f'/p/{p["game"]}/{int(p["issue"])}'})
+    for s in plays:
+        what = f' !{s["mr_iid"]}' if s["mr_iid"] else ""
+        rec = clock(s["recording_seconds"]) if s["recording"] else "no recording"
+        out.append({"k": "session", "t": f'{s["person"]} played {s["game"]}{what}{opened_text(s)}',
+                    "s": f'{age(s["at"])} · {rec}', "u": f'/s/{s["id"]}'})
+    return out
 
 
 # --- one session -------------------------------------------------------------------------------

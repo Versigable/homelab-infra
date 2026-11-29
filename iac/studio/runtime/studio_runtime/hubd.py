@@ -45,12 +45,22 @@ slots, the newest sessions and prototypes, and what happened. Then a page per ga
 build; every watched session with its recording, what was said and what was tuned beside it;
 the prototypes; and a search over all of it, including what people said while playing. The
 frame around every page shows the play slots in use and when the Forge and each cell last
-spoke to the hub. A page runs no script: every action is a link or a form.
+spoke to the hub. Every action is a link or a form, and works with no script.
+
+The portal's script (portal_static/portal.js) adds what a link can't: a time in a transcript
+seeks the recording in place and the line being said is marked; Ctrl+K goes to anything or
+presses Play; the play slots and "the studio changed" arrive without a reload (GET /live.json
+every few seconds while a page is in view; GET /index.json for the go-to list). A page's
+policy names that one file by its whole address, hash included: nothing inline, nothing else
+from this hostname (the play streams and the cells' terminals share it), and Trusted Types, so
+the script can't turn a title or a transcript into markup. The page that frames a prototype
+runs no script at all.
 
 State on the depot disk (/srv/depot): objects/<ab>/<sha256>, tmp/, and depot.db (SQLite).
 MR builds expire after build_days; an object goes once no build and no session refers to it.
 """
 
+import base64
 import datetime as dt
 import hashlib
 import http.server
@@ -801,12 +811,25 @@ class TLSServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
 # What a page looks like is portal_ui's. Here: who may see what, and the rows a page is drawn from.
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "portal_static")
-STATIC_TYPES = {".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
+STATIC_TYPES = {".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".js": "text/javascript; charset=utf-8"}
+SCRIPT = "portal.js"
 
 # A page loads the portal's own stylesheet and icon, plays the depot's recordings, and posts its
 # forms back here; it runs no script and loads nothing from anywhere else.
 PAGE_CSP = ("default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; media-src 'self'; "
             "form-action 'self'; base-uri 'none'")
+
+
+def script_csp(origin, script):
+    """PAGE_CSP for a page that runs the portal's script: that one file, named by its whole
+    address (which has its content's hash in it), and the two addresses it may read. No inline
+    script, no eval, and no other file, not even from this hostname: the play streams and the
+    cells' terminals share it. And Trusted Types: nothing on the page may turn text into markup
+    or script, so what the script shows is elements and text or it doesn't run."""
+    origin = origin.rstrip("/")
+    return ("default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; media-src 'self'; "
+            f"script-src {origin}{script}; connect-src {origin}/live.json {origin}/index.json; "
+            "form-action 'self'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types 'none'")
 # A prototype's file is code an agent wrote, so it gets the tightest answer a browser will
 # honour. "sandbox" without allow-same-origin gives the page an origin of its own that matches
 # nothing: no portal cookies, pages or storage; no forms, pop-ups or leaving the frame. The rest
@@ -823,8 +846,9 @@ TUNE_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,40}=-?[0-9.]{1,20}(,[A-Za-z_][A-Z
 
 
 class Static:
-    """The portal's own few files (its stylesheet, its icon), read once. Each is served under
-    its content's hash, so a browser may keep it for good and a new version is a new address."""
+    """The portal's own few files (its stylesheet, its icon, its script), read once. Each is
+    served under its content's hash, so a browser may keep it for good and a new version is a
+    new address."""
 
     def __init__(self, root=STATIC_DIR):
         self.files = {}
@@ -833,7 +857,8 @@ class Static:
             if ext in STATIC_TYPES:
                 with open(os.path.join(root, fn), "rb") as f:
                     raw = f.read()
-                self.files[fn] = (hashlib.sha256(raw).hexdigest()[:12], raw, STATIC_TYPES[ext])
+                h = hashlib.sha256(raw)
+                self.files[fn] = (h.hexdigest()[:12], raw, STATIC_TYPES[ext], "sha256-" + base64.b64encode(h.digest()).decode())
 
     def url(self, name):
         return f"/static/{self.files[name][0] if name in self.files else '0'}/{name}"
@@ -851,8 +876,9 @@ class PortalHandler(http.server.BaseHTTPRequestHandler):
 
     def log_request(self, code="-", size="-"):
         # Traefik asks before every request to a slot. Who watched which session is in the
-        # sessions table; the journal keeps only the refusals. The portal's own files aren't news.
-        if code == 200 and (self.path == "/auth/stream" or self.path.startswith("/static/")):
+        # sessions table; the journal keeps only the refusals. The portal's own files aren't news,
+        # nor is a page asking, every few seconds, whether anything changed.
+        if code == 200 and (self.path in ("/auth/stream", "/live.json") or self.path.startswith("/static/")):
             return
         super().log_request(code, size)
 
@@ -883,9 +909,19 @@ class PortalHandler(http.server.BaseHTTPRequestHandler):
                         self.person in self.cell_owners(), self.heard(), VERSION,
                         {"build": d.build_days, "session": d.session_days, "prototype": d.prototype_days}, query)
 
-    def page(self, title, body, code=200, head="", csp=None, sh=None):
+    def page(self, title, body, code=200, head="", csp=None, sh=None, live=""):
+        """A page in the frame. It runs the portal's script unless it's given a policy of its own
+        (the page that frames a prototype has one, and runs none). live "auto": the script may
+        reload this page by itself when the studio changes."""
         sh = sh or self.shell()
+        static = self.server.static
+        if csp is None and SCRIPT in static.files:
+            sh.script, sh.stamp, sh.live = (static.url(SCRIPT), static.files[SCRIPT][3]), self.stamp(), live
+            csp = script_csp(self.server.cfg["portal_url"], static.url(SCRIPT))
         self.send(code, sh.page(title if title == "Studio" else f"{title} · Studio", body, head), csp=csp)
+
+    def json(self, obj):
+        self.send(200, json.dumps(obj), "application/json", csp="default-src 'none'")
 
     def missing(self, title, text=""):
         return self.page("Not found", ui.oops(title, text), 404)
@@ -934,6 +970,10 @@ class PortalHandler(http.server.BaseHTTPRequestHandler):
                 return self.static_file(m.group(1), m.group(2))
             if path == "/":
                 return self.home()
+            if path == "/live.json":
+                return self.live_json()
+            if path == "/index.json":
+                return self.index_json()
             if path in ("/games", "/sessions", "/prototypes", "/activity", "/search"):
                 return getattr(self, path[1:] + "_page")()
             m = re.fullmatch(r"/g/([a-z0-9-]+)", path)
@@ -1128,7 +1168,34 @@ class PortalHandler(http.server.BaseHTTPRequestHandler):
 
     def home(self):
         sh = self.shell()
-        self.page("Studio", ui.home(sh, self.builds(), self.plays(), self.prototypes(), self.titles()), sh=sh)
+        body = ui.home(sh, self.builds(), self.plays(), self.prototypes(), self.titles())
+        self.page("Studio", body, sh=sh, live="auto")
+
+    # --- what the portal's script reads -----------------------------------------------------------
+
+    def stamp(self):
+        """A short mark of what the pages show. It changes when a build, a session, a prototype
+        or an MR's state does, and not while a session merely runs."""
+        with self.server.depot.db() as db:
+            rows = [tuple(db.execute(q).fetchone()) for q in (
+                "SELECT COUNT(*), MAX(at), SUM(mr_state='opened'), SUM(mr_state='merged') FROM builds",
+                ("SELECT COUNT(*), MAX(at), MAX(ended_at), MAX(files_at), COUNT(transcript), SUM(state='live'), "
+                 "SUM(state='starting'), SUM(state='requested') FROM sessions"),
+                "SELECT COUNT(*), MAX(at) FROM prototypes")]
+        return hashlib.sha256(repr(rows).encode()).hexdigest()[:12]
+
+    def live_json(self):
+        """The play slots in use, this person's running session, and the mark of everything else."""
+        b = self.server.broker
+        active = b.active()
+        mine = next((s for s in active if s["person"] == self.person), None)
+        self.json({"stamp": self.stamp(), "slots": b.slots, "used": sorted({s["slot"] for s in active}),
+                   "mine": {k: mine[k] for k in ("id", "state", "slot", "game")} if mine else None})
+
+    def index_json(self):
+        """Where a person can go, and what they can play, as text for the script's go-to list."""
+        self.json({"items": ui.places(ui.work(self.builds(), self.plays()), self.prototypes(), self.plays(limit=30),
+                                      self.person if self.person in self.cell_owners() else None)})
 
     def games_page(self):
         sh = self.shell()
