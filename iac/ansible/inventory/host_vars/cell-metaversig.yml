@@ -4,6 +4,11 @@
 studio_cell_owner: metaversig
 # MetaVersig's desk account (studio-desk on their computer; OK'd 2026-11-02).
 studio_cell_desk_account: mv-agent
+# Esquie, MetaVersig's platform agent (Claude Code in their sessions), through its group access
+# token on studio (a bot user named esquie). MetaVersig, 2026-11-29: "you both submit the
+# Issue and you add the agent-request tag". It approves only what MetaVersig asks it to.
+studio_cell_agent_approvers:
+  group_33_bot_420db0fc614818ab7f511b35e4d21898: Esquie
 studio_cell_owner_keys:
   - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGzHA3h36dpCR5DeRS62qwvK6hocFaUCQPCXsncfOtbN metaversig@ninjaprivacy"
 # Their desk in the studio's Slack (the Slack desk, 2026-11-15): their bot Monoco takes requests
