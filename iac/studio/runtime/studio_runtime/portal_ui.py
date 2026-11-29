@@ -17,13 +17,38 @@ import html
 import json
 import urllib.parse
 import zlib
+import zoneinfo
 
 ACTIVE = ("requested", "starting", "live")
 DAYS = 14                      # the span of the small day-by-day pictures
 
 
+# The studio's own zone: where "today" starts, and the time shown to whoever points at "14 h
+# ago". studio-hubd sets it from its settings (set_zone); the depot's times stay UTC.
+ZONE = dt.timezone.utc
+
+
 def now():
     return dt.datetime.now(dt.timezone.utc)
+
+
+def set_zone(name):
+    """Count days and show times in this zone (a tz name, America/Denver). False, and UTC
+    stays, if this host doesn't know it."""
+    global ZONE
+    try:
+        ZONE = zoneinfo.ZoneInfo(name)
+    except (zoneinfo.ZoneInfoNotFoundError, ValueError, TypeError):
+        return False
+    return True
+
+
+def here(t):
+    return t.astimezone(ZONE)
+
+
+def today():
+    return here(now()).date()
 
 
 def e(s):
@@ -55,7 +80,8 @@ def ago(at):
     t = when(at)
     if not t:
         return ""
-    return f'<time datetime="{e(t.isoformat(timespec="seconds"))}" title="{t:%d %b %Y, %H:%M} UTC">{age(at)}</time>'
+    t = here(t)
+    return f'<time datetime="{e(t.isoformat(timespec="seconds"))}" title="{t:%d %b %Y, %H:%M} {e(t.tzname())}">{age(at)}</time>'
 
 
 def clock(seconds):
@@ -244,27 +270,25 @@ def days_bars(values, unit, cls=""):
     column says its own day and number to whoever points at it."""
     w, h, gap = 6, 28, 2
     top = max(values) or 1
-    today = now().date()
     out = []
     for i, v in enumerate(values):
-        day = today - dt.timedelta(days=len(values) - 1 - i)
+        day = today() - dt.timedelta(days=len(values) - 1 - i)
         bar = max(round(v / top * (h - 2)), 2)
         kind = "now" if i == len(values) - 1 else "" if v else "zero"
         out.append(f'<rect x="{i * (w + gap)}" y="{h - bar}" width="{w}" height="{bar}" rx="1.5"'
                    f'{f" class={kind}" if kind else ""}><title>{day:%d %b}: {e(unit(v))}</title></rect>')
     width = len(values) * (w + gap) - gap
     return (f'<svg class="days {cls}" viewBox="0 0 {width} {h}" width="{width}" height="{h}" role="img" '
-            f'aria-label="The last {len(values)} days, day by day (UTC)">{"".join(out)}</svg>')
+            f'aria-label="The last {len(values)} days, day by day">{"".join(out)}</svg>')
 
 
 def per_day(rows, key=lambda r: 1, days=DAYS):
     """Rows (each with "at") added up by day over the last days, oldest first."""
-    today = now().date()
     out = [0] * days
     for r in rows:
         t = when(r["at"])
         if t:
-            back = (today - t.date()).days
+            back = (today() - here(t).date()).days
             if 0 <= back < days:
                 out[days - 1 - back] += key(r)
     return out
@@ -577,9 +601,9 @@ def feed(items, by_day=False):
     out, day = [], None
     for at, ic, text, detail in items:
         t = when(at)
-        if by_day and t and t.date() != day:
-            day = t.date()
-            back = (now().date() - day).days
+        if by_day and t and here(t).date() != day:
+            day = here(t).date()
+            back = (today() - day).days
             label = "Today" if back == 0 else "Yesterday" if back == 1 else f"{day:%A, %d %B}"
             out.append(f'<li class="day">{label}</li>')
         out.append(f'<li><span class="ic">{icon(ic)}</span><span class="txt">{text}<span class="dim">{detail}</span></span>'
@@ -753,7 +777,7 @@ def build_table(bs):
         play = (f'<td class="acts">{play_form(b["id"], "game", "Play", "btn sm go")}</td>' if b["target"] == "linux"
                 else '<td class="dim">not playable here</td>')
         gone = when(b["expires"]) if b["expires"] else None
-        keep = f' title="Kept until {gone:%d %b %Y}"' if gone else ""
+        keep = f' title="Kept until {here(gone):%d %b %Y}"' if gone else ""
         out.append(f'<tr><td><a href="/g/{e(b["game"])}/r/{e(b["revision"])}">{rev(b["revision"])}</a></td>'
                    f'<td>{e(b["target"])}</td>'
                    f'<td>{gates(b["gates"])}</td><td class="num">{size(b["bytes"])}</td><td>cell-{e(b["owner"])}</td>'

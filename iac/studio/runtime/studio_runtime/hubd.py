@@ -1337,6 +1337,9 @@ def main():
         cfg = json.load(f)
     depot = Depot(cfg)
     broker = Broker(cfg, depot)
+    zone = cfg.get("timezone") or "UTC"
+    if not ui.set_zone(zone):
+        log(f"portal: this host doesn't know the zone {zone!r}; its days are UTC's")
 
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_3

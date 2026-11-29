@@ -4,6 +4,7 @@
   "listen_portal": "{{ studio_hub_ip }}:{{ studio_hub_portal_port }}",
   "portal_url": {{ studio_portal_url | to_json }},
   "portal_proxies": {{ studio_hub_portal_proxies | to_json }},
+  "timezone": {{ studio_hub_timezone | to_json }},
   "build_days": {{ studio_hub_build_days | int }},
   "max_object_bytes": {{ studio_hub_max_object_bytes | int }},
   "session_days": {{ studio_hub_session_days | int }},
