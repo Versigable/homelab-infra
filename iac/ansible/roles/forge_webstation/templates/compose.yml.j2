@@ -57,6 +57,14 @@ services:
       # Newer Xenia Edge than the image's (role defaults: forge_webstation_xenia_build).
       XENIA_BIN: /config/xenia-edge-{{ forge_webstation_xenia_build }}/squashfs-root/AppRun
 {% endif %}
+      # RPCS3 Save & Exit. The broker presses ctrl+alt+1 by default, which RPCS3 0.0.43 binds to
+      # gw_savestate_1: that *boots* savestate 1 ("No compatible savestate file found"), so no state
+      # was ever written. Ctrl+S (gw_savestate) is the one that saves.
+      RPCS3_SAVE_STATE_KEY: "ctrl+s"
+      # The broker waits this long for the state (default 60 s). RomM gives up on the exit call at 45 s
+      # (STREAMING_SAVE_TIMEOUT) and then looks for the save export for only ~12 s, so a 60 s wait lost
+      # the game's own saves too. A state takes about 0.5 s (Tokyo Jungle, 43 MiB).
+      RPCS3_STATE_WAIT: "30"
       SUBFOLDER: "{{ forge_webstation_path }}"
       # WebRTC (UDP), jf's x-webrtc-env (hosts/jellyfin/compose/webstation.yml) with this
       # instance's port and the .studio name for the public IP.
