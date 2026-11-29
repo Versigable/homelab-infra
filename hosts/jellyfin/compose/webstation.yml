@@ -54,10 +54,11 @@ x-webstation-env: &webstation-env
   # window on NVIDIA; the wrapper forces XWayland (see config/webstation/bin).
   AZAHAR_BIN: /opt/webstation-bin/azahar-xcb
   # PS3 (RPCS3) and Xbox 360 (Xenia Edge), as on the Forge (roles/forge_webstation).
-  # The broker presses ctrl+alt+1 for a save state by default; RPCS3 0.0.43 binds that
-  # to gw_savestate_1, which *boots* state 1, so nothing was saved, and the 60 s wait
-  # outlasted RomM's 45 s exit timeout, losing the game's own saves too. Ctrl+S is the
-  # save; 30 s keeps the exit inside RomM's window.
+  # The broker before 0.15.1 pressed ctrl+alt+1 for a save state; RPCS3 0.0.43 binds
+  # that to gw_savestate_1, which *boots* state 1, so nothing was saved, and the 60 s
+  # wait outlasted RomM's 45 s exit timeout, losing the game's own saves too. Ctrl+S
+  # is the save (0.15.1 made it the default; kept explicit); 30 s keeps the exit
+  # inside RomM's window.
   RPCS3_SAVE_STATE_KEY: "ctrl+s"
   RPCS3_STATE_WAIT: "30"
   # Xenia Edge 20261127.1, newer than the image's edge@9a84c1d3c, which crashes Halo 3
@@ -65,6 +66,12 @@ x-webstation-env: &webstation-env
   # /config (put there by hand from the Forge's, like the PS3 firmware and the
   # signed-in Xenia profile, which live in /config too).
   XENIA_BIN: /config/xenia-edge-20261127.1/squashfs-root/AppRun
+  # Eden (Switch) is a sharun AppImage since ls52: it bundles Mesa's Vulkan drivers
+  # and, on x86_64, ignores the host's ICDs, so it never sees the NVIDIA driver
+  # (VK_ERROR_INITIALIZATION_FAILED, "An error occurred initializing the video core").
+  # This lets it use /etc/vulkan/icd.d/nvidia_icd.json (tested 2026-11-29: Captain
+  # Toad boots). Only sharun AppImages read it.
+  SHARUN_ALLOW_SYS_VKICD: "1"
   # Keep WebRTC settings (SELKIES_RTC_CONFIG_JSON, SELKIES_TURN_*, SELKIES_STUN_*,
   # SELKIES_WEBRTC_PUBLIC_IP) out of this block; they go in webrtc-env below. The
   # image's init-selkies-config treats any of them as "WebRTC configured" and then
@@ -94,7 +101,11 @@ x-webrtc-env: &webrtc-env
   SELKIES_ENABLE_DUAL_MODE: "false"
 
 x-webstation: &webstation
-  image: lscr.io/linuxserver/webstation:romm-version-v0.15.0
+  # The romm build pinned by digest (the Forge pins the same one in
+  # roles/forge_webstation). ls52 (2026-11-29) carries romm-broker 0.15.3, Selkies
+  # 2.2.1 and each emulator's newest release on that day. Pulled from ghcr.io, which
+  # lscr.io fronts; lscr.io rate-limited jf's pull.
+  image: ghcr.io/linuxserver/webstation:romm-v0.15.3-ls52@sha256:d0f38ed2432346dec81765eca5573b5a9b05609498331c1a7203d0bd9f34b160
   # GPU: jf runs NVIDIA's .run driver 595.104.02 (>= 595.80, so no kernel
   # params or dummy plug). Selkies also needs /dev/nvidia-modeset, which the
   # .run driver creates lazily; a docker.service ExecStartPre on jf

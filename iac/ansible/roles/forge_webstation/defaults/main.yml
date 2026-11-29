@@ -9,9 +9,11 @@ forge_webstation_enabled: true
 
 forge_webstation_root: /srv/forge/romm
 
-# jf pulls lscr.io/linuxserver/webstation:romm-version-v0.15.0. lscr.io fronts ghcr.io, which
-# Squid already lets the Forge reach; this is the same manifest digest.
-forge_webstation_image: ghcr.io/linuxserver/webstation:romm-version-v0.15.0@sha256:da75bbc5e8639338dc85ff944ce00fb4dde223dd5bef78f2e03bbc5309480a4a
+# The same image and digest as jf's three (hosts/jellyfin/compose/webstation.yml), from ghcr.io,
+# which Squid lets the Forge reach. romm-v0.15.3-ls52 (2026-11-29): romm-broker 0.15.3,
+# Selkies 2.2.1 and each emulator's newest release on that day. Was romm-version-v0.15.0
+# (ls39, sha256:da75bbc5…).
+forge_webstation_image: ghcr.io/linuxserver/webstation:romm-v0.15.3-ls52@sha256:d0f38ed2432346dec81765eca5573b5a9b05609498331c1a7203d0bd9f34b160
 
 # The seed files, straight from jf's stack in this repo.
 forge_webstation_files: "{{ playbook_dir }}/../../../hosts/jellyfin/config/webstation"
