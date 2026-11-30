@@ -155,7 +155,7 @@
     # Pull only: the main PBS has no credential for this one, so it can't delete anything here.
     # remove-vanished stays false, so a backup pruned (or deleted) on the main PBS stays here
     # until this datastore's own prune job removes it.
-    - name: Sync job {{ item.id }}
+    - name: Sync job
       ansible.builtin.command:
         argv: >-
           {{ ['proxmox-backup-manager', 'sync-job', 'update' if exists else 'create', item.id]
