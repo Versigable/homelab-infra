@@ -151,6 +151,12 @@ set_defaults "$PCSX2_INI" \
   EmuCore/GS SyncToHostRefreshRate true \
   EmuCore/GS UseVSyncForTiming true \
   EmuCore/Speedhacks vuThread true
+# PCSX2 internal resolution: 3x native, which is 1344 lines for the 1080-line stream.
+# Tested 2026-11-30 on jf webstation 2 (RTX 3060 Ti): Shadow of the Colossus 100% speed
+# with the GPU at 17% (7% at native), God of War II 100%, Jak 3 100% with two readings
+# of 96% in its opening cutscene. Only where the ini doesn't set it, so a value picked
+# in PCSX2's own menu stays.
+set_defaults "$PCSX2_INI" EmuCore/GS upscale_multiplier 3
 # PCSX2 player 2. The broker binds only Pad1 (port 1) to the first SDL pad, and
 # PCSX2 leaves port 2 unplugged, so a co-op player's pad did nothing in PS2 games.
 # Port 2 gets a DualShock 2 on SDL-1 (Selkies' second browser pad), with the broker's
@@ -225,6 +231,11 @@ set_defaults "$DOLPHIN_CFG/GFX.ini" \
   Settings ShaderPrecompilerThreads 3 \
   Hardware VSync True \
   Hacks SkipDuplicateXFBs False
+# Dolphin internal resolution: 3x native (1920x1584 for a GameCube game, so the 1080-line
+# stream is the limit, not the render). Tested 2026-11-30 on jf webstation 2 (RTX 3060
+# Ti): F-Zero GX and Xenoblade Chronicles at 100% speed and 59.9 FPS, GPU 8% (6% at
+# native). Only where GFX.ini doesn't set it, so a value picked in Dolphin's menu stays.
+set_defaults "$DOLPHIN_CFG/GFX.ini" Settings InternalResolution 3
 
 # PCSX2 patch bundle (GameDB fixes, widescreen, no-interlace). pcsx2-qt reads it
 # only from /usr/share/PCSX2/resources/patches.zip, which this image doesn't ship,
