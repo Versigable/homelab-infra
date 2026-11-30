@@ -19,7 +19,7 @@ pbs_server_datastore:
   gc_schedule: "sat 06:00"
   verify_schedule: "sun 06:00"
   # The retention proposed in the project; a human still has to confirm it (tasks, Phase 0).
-  prune: {schedule: "daily 08:00", keep_daily: 7, keep_weekly: 4, keep_monthly: 6}
+  prune: {schedule: "08:00", keep_daily: 7, keep_weekly: 4, keep_monthly: 6}
 
 # Pull from the main PBS through the remote `xmansion`, which is made by hand (runbook §1);
 # the role skips the job until that remote exists. wolverine's own guests are left out: their
