@@ -86,7 +86,7 @@ except (OSError, ET.ParseError) as exc:
 # only when this folder is missing, and it runs after this script. Copy them here first,
 # as that autostart would, so creating the folder below doesn't cost players 2-4 their
 # profiles.
-if not cemu_dir.exists() and defaults.is_dir():
+if not cemu_dir.exists() and defaults.is_dir() and cemu_dir.parent.is_dir():
     try:
         shutil.copytree(defaults, cemu_dir)
         for path in [cemu_dir, *cemu_dir.rglob("*")]:
@@ -94,6 +94,11 @@ if not cemu_dir.exists() and defaults.is_dir():
         print(f"{TAG} copied the image's Cemu defaults into {cemu_dir}")
     except OSError as exc:
         print(f"{TAG} could not copy {defaults}: {exc}")
+if not cemu_dir.is_dir():
+    # Never make the folder (or its parents) here as root: the autostart copies the
+    # defaults at this start, and the next start sets the rest.
+    print(f"{TAG} {cemu_dir} isn't there yet; Cemu is set up at the next container start")
+    raise SystemExit(0)
 
 # 2. Cemu: open the GamePad window with the game.
 settings = cemu_dir / "settings.xml"
@@ -108,9 +113,6 @@ try:
         # The broker seeds the same root when the file is missing, and adds its own keys.
         root = ET.Element("content")
         mode, uid, gid = 0o644, abc.pw_uid, abc.pw_gid
-        if not cemu_dir.exists():
-            cemu_dir.mkdir(parents=True)
-            os.chown(cemu_dir, uid, gid)
     node = root.find("open_pad")
     if node is not None and (node.text or "").strip() == "true":
         print(f"{TAG} Cemu open_pad already true")
