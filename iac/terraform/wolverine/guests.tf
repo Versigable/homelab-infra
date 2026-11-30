@@ -6,7 +6,7 @@ locals {
   # Every Terraform-managed LXC on wolverine. Same fields as terraform/xmansion; `iac.sh
   # inventory` (IAC_SITE=wolverine) writes them to ansible/inventory/guests-wolverine.yml.
   # VMIDs are cluster-wide; wolverine's guests use the 30x series (300 pfSense, 301 openclaw,
-  # 302 monitoring, 305 cf-tunnel-wolverine).
+  # 302 monitoring, 305 cf-tunnel-wolverine, 306 pbs-wolverine).
   # mac_address: required here. Both control nodes reach these guests through pfSense, so a
   # rebuild has to keep the MAC (see modules/lxc, variable mac_address). Pick one in Proxmox's
   # BC:24:11 range that no other guest uses.
@@ -62,6 +62,24 @@ locals {
       tags        = ["cloudflared"]
       groups      = ["docker_hosts", "cf_tunnel"]
       description = "cloudflared for ninjaprivacy_wolverine (Proxmox breakglass for wolverine). App: homelab-infra hosts/cf-tunnel (GitOps). Vault: 1-Projects/tunnel-redundancy."
+    }
+
+    # Offsite copy of the X-Mansion backups (vault: 1-Projects/wolverine-offsite-backup): a
+    # PBS that pulls from the main PBS (10.0.4.1) every night. The datastore lives on an
+    # external disk (ZFS pool `offsite` on the node), bind-mounted in by pve_lxc_rootonly once
+    # the disk is in; the root disk holds only PBS itself. Not Docker, no runner: PBS is a
+    # Debian package and the pbs_server role configures it.
+    "pbs-wolverine" = {
+      vmid        = 306
+      ip          = "10.1.0.16"
+      mac_address = "BC:24:11:91:98:BF"
+      cores       = 2
+      memory      = 4096
+      swap        = 512
+      disk        = 16
+      tags        = ["pbs"]
+      groups      = ["pbs_hosts"]
+      description = "Offsite PBS: pulls the X-Mansion backups from 10.0.4.1. Config: homelab-infra role pbs_server. Vault: 1-Projects/wolverine-offsite-backup."
     }
   }
 }

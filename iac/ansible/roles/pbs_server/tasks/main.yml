@@ -1,0 +1,153 @@
+- name: Proxmox archive keyring
+  ansible.builtin.copy:
+    src: proxmox-archive-keyring.gpg
+    dest: "{{ pbs_server_keyring }}"
+    mode: "0644"
+
+- name: PBS no-subscription repository
+  ansible.builtin.deb822_repository:
+    name: proxmox-pbs
+    types: deb
+    uris: http://download.proxmox.com/debian/pbs
+    suites: "{{ ansible_facts['distribution_release'] }}"
+    components: pbs-no-subscription
+    signed_by: "{{ pbs_server_keyring }}"
+
+# The package can add the enterprise source, which fails apt without a subscription.
+- name: No PBS enterprise repository
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/apt/sources.list.d/pbs-enterprise.list
+    - /etc/apt/sources.list.d/pbs-enterprise.sources
+
+- name: Proxmox Backup Server
+  ansible.builtin.apt:
+    name: proxmox-backup-server
+    update_cache: true
+
+- name: PBS services
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+  loop:
+    - proxmox-backup
+    - proxmox-backup-proxy
+
+- name: Datastore and jobs
+  when: pbs_server_datastore.name is defined
+  block:
+    # A datastore on the container's own disk would fill the node's NVMe, so the path has to
+    # be the bind mount of the external disk.
+    - name: Datastore path is a mount point
+      ansible.builtin.command: "findmnt --mountpoint {{ pbs_server_datastore.path }}"
+      changed_when: false
+
+    - name: Datastores
+      ansible.builtin.command: proxmox-backup-manager datastore list --output-format json
+      register: pbs_server_datastores
+      changed_when: false
+
+    - name: Datastore path belongs to the backup user
+      ansible.builtin.file:
+        path: "{{ pbs_server_datastore.path }}"
+        state: directory
+        owner: backup
+        group: backup
+        mode: "0750"
+
+    - name: Datastore {{ pbs_server_datastore.name }}
+      ansible.builtin.command: >-
+        proxmox-backup-manager datastore create {{ pbs_server_datastore.name }}
+        {{ pbs_server_datastore.path }} --gc-schedule '{{ pbs_server_datastore.gc_schedule }}'
+      when: pbs_server_datastore.name not in (pbs_server_datastores.stdout | from_json | map(attribute='name'))
+      changed_when: true
+
+    - name: Garbage collection schedule
+      ansible.builtin.command: >-
+        proxmox-backup-manager datastore update {{ pbs_server_datastore.name }}
+        --gc-schedule '{{ pbs_server_datastore.gc_schedule }}'
+      vars:
+        current: "{{ pbs_server_datastores.stdout | from_json | selectattr('name', 'equalto', pbs_server_datastore.name) | first | default({}) }}"
+      when:
+        - current | length > 0
+        - current['gc-schedule'] | default('') != pbs_server_datastore.gc_schedule
+      changed_when: true
+
+    - name: Verify jobs
+      ansible.builtin.command: proxmox-backup-manager verify-job list --output-format json
+      register: pbs_server_verify_jobs
+      changed_when: false
+
+    # Chunks verified in the last 30 days are skipped, so a weekly run reads each backup about
+    # once a month.
+    - name: Weekly verify job
+      ansible.builtin.command: >-
+        proxmox-backup-manager verify-job {{ 'update' if exists else 'create' }}
+        verify-{{ pbs_server_datastore.name }}
+        {{ '' if exists else '--store ' ~ pbs_server_datastore.name }}
+        --schedule '{{ pbs_server_datastore.verify_schedule }}'
+        --ignore-verified true --outdated-after 30
+      vars:
+        current: "{{ pbs_server_verify_jobs.stdout | from_json | selectattr('id', 'equalto', 'verify-' ~ pbs_server_datastore.name) | first | default({}) }}"
+        exists: "{{ current | length > 0 }}"
+      when: not exists or current.schedule | default('') != pbs_server_datastore.verify_schedule
+      changed_when: true
+
+    - name: Prune jobs
+      ansible.builtin.command: proxmox-backup-manager prune-job list --output-format json
+      register: pbs_server_prune_jobs
+      changed_when: false
+
+    - name: Prune job (retention of the copy)
+      ansible.builtin.command: >-
+        proxmox-backup-manager prune-job {{ 'update' if exists else 'create' }}
+        prune-{{ pbs_server_datastore.name }}
+        {{ '' if exists else '--store ' ~ pbs_server_datastore.name }}
+        --schedule '{{ prune.schedule }}' --keep-daily {{ prune.keep_daily }}
+        --keep-weekly {{ prune.keep_weekly }} --keep-monthly {{ prune.keep_monthly }}
+      vars:
+        prune: "{{ pbs_server_datastore.prune }}"
+        current: "{{ pbs_server_prune_jobs.stdout | from_json | selectattr('id', 'equalto', 'prune-' ~ pbs_server_datastore.name) | first | default({}) }}"
+        exists: "{{ current | length > 0 }}"
+      when: >-
+        not exists
+        or current.schedule | default('') != prune.schedule
+        or current['keep-daily'] | default(0) != prune.keep_daily
+        or current['keep-weekly'] | default(0) != prune.keep_weekly
+        or current['keep-monthly'] | default(0) != prune.keep_monthly
+      changed_when: true
+
+    - name: Sync jobs
+      ansible.builtin.command: proxmox-backup-manager sync-job list --output-format json
+      register: pbs_server_sync_list
+      changed_when: false
+
+    # Pull only: the main PBS has no credential for this one, so it can't delete anything here.
+    # remove-vanished stays false, so a backup pruned (or deleted) on the main PBS stays here
+    # until this datastore's own prune job removes it.
+    - name: Sync job {{ item.id }}
+      ansible.builtin.command:
+        argv: >-
+          {{ ['proxmox-backup-manager', 'sync-job', 'update' if exists else 'create', item.id]
+             + ([] if exists else ['--store', pbs_server_datastore.name])
+             + ['--remote', item.remote, '--remote-store', item.remote_store,
+                '--schedule', item.schedule, '--remove-vanished', 'false',
+                '--rate-in', item.rate_in]
+             + (filters | map('regex_replace', '^', '--group-filter=') | list) }}
+      vars:
+        filters: "{{ item.exclude | map('regex_replace', '^', 'exclude:') | list }}"
+        current: "{{ pbs_server_sync_list.stdout | from_json | selectattr('id', 'equalto', item.id) | first | default({}) }}"
+        exists: "{{ current | length > 0 }}"
+      loop: "{{ pbs_server_sync_jobs }}"
+      loop_control:
+        label: "{{ item.id }}"
+      when: >-
+        not exists
+        or current.schedule | default('') != item.schedule
+        or current['remote-store'] | default('') != item.remote_store
+        or current['rate-in'] | default('') != item.rate_in
+        or (current['group-filter'] | default([]) | sort) != (filters | sort)
+      changed_when: true

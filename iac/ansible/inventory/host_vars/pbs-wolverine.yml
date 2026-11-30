@@ -1,0 +1,14 @@
+# Offsite PBS (vault: 1-Projects/wolverine-offsite-backup). No Docker, so no feature flags.
+
+# No datastore yet: the external disk is on its way to wolverine (2026-11-30). Once it is in,
+# the node gets a single-disk ZFS pool `offsite` with dataset `offsite/pbs`, and this file gets
+# the bind mount and the datastore (runbook pbs-wolverine):
+#   lxc_bind_mounts:
+#     - id: mp0
+#       host_path: /offsite/pbs
+#       guest_path: /mnt/datastore/offsite
+#   lxc_wait_mounts:
+#     - /offsite/pbs
+#   pbs_server_datastore: {name: offsite, path: /mnt/datastore/offsite, ...}  (see role defaults)
+#   pbs_server_sync_jobs: pull from remote xmansion, leaving out wolverine's own guests
+#     (vm/104, vm/300, ct/301-306): their backups already live offsite in Colorado.

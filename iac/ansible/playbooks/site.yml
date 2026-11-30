@@ -123,6 +123,14 @@
     - sops_age
     - service_layout
 
+# Offsite PBS on wolverine (vault: 1-Projects/wolverine-offsite-backup). Configured here, not by
+# GitOps: no runner, no Docker.
+- name: Proxmox Backup Server
+  hosts: pbs_hosts
+  become: true
+  roles:
+    - pbs_server
+
 # An agent's own guest (Wintermute): Claude Code in one tmux session with Remote Control, a
 # browser terminal on that session, SSH. No GitLab runner and no Docker; the agent user has no
 # sudo on its own guest, so changes to it come through this role.
