@@ -47,8 +47,9 @@ import sys
 import threading
 import time
 import traceback
+import urllib.parse
 
-from . import admin, common, proto, readfirst, vendors, watch
+from . import admin, common, images, proto, readfirst, vendors, watch
 from . import hub as hubmod
 from .gitlab import GitLab, GitLabError
 
@@ -297,17 +298,40 @@ class Agentd:
         job.save()
         with open(os.path.join(job.dir, "snapshot.md"), "w", encoding="utf-8") as f:
             f.write(text)
+        got = self.take_images(job, text)
         self.gl.relabel(kind, item["project_id"], item["iid"], add=[RUNNING], remove=[REQUEST])
         listed = (" Its \"Read first\" notes are in the brain: " + ", ".join(readfirst.name(n) for n in reading["notes"]) + "."
                   if reading["notes"] and kind == "issue" else "")
         self.gl.note(kind, item["project_id"], item["iid"],
                      f"Claimed by `cell-{self.cfg['owner']}`: job `{jid}` ({jkind}, {vendor}). "
                      f"Approved by {self.approved_by(approval, mention=True)} at {approval['at']}; the job sees "
-                     "this item as it stood then." + listed)
+                     "this item as it stood then." + listed + images.claim_text(got))
         log(f"{ref}: claimed as {jid} ({jkind}, {vendor})")
         self.event("claimed", job["item"], job=job,
                    text=f"{jkind}, approved by {self.approved_by(approval)}")
         self.start(job)
+
+    def work_gid(self):
+        return grp.getgrnam(self.cfg["work_group"]).gr_gid
+
+    def take_images(self, job, text):
+        """The pictures the people's text names (images), downloaded where the job can read
+        them and kept in its journal. The cell's own comments never add one. A picture that
+        can't be had never holds a job up: the job and its person are told which."""
+        item = job["item"]
+        try:
+            parts = readfirst.people_text(text, skip=(self.cfg.get("gitlab_agent"),))
+            host = urllib.parse.urlsplit(self.cfg["gitlab_url"]).netloc
+            got = images.take(self.gl, job.id, item["project_id"], re.split(r"[#!]", item["ref"])[0],
+                              parts, self.work_gid(), host)
+        except Exception:  # noqa: BLE001
+            log(f"{job.id}: its pictures weren't fetched:\n" + traceback.format_exc())
+            return None
+        if got["files"] or got["problems"]:
+            job.set(images=got)
+            log(f"{job.id}: {len(got['files'])} picture(s) for the job"
+                + (f", {len(got['problems'])} not fetched" if got["problems"] else ""))
+        return got
 
     def reading(self, kind, item, text, approval):
         """The item's "Read first" list against this cell's copy of the brain (readfirst):
@@ -509,6 +533,7 @@ class Agentd:
                 wt = admin.workspace(self.cfg, job["game"], job.id, branch)
             except Exception as e:  # noqa: BLE001
                 self.fail(job, f"couldn't make the worktree: {e}")
+                images.drop(job.id)
                 return
             # Where the branch stood on GitLab as the job began ("" = it didn't exist): the push's
             # lease. Kept in the journal, which the job can't touch.
@@ -529,6 +554,7 @@ class Agentd:
             added = self.vendors.command(job["vendor"])
             if not added:
                 self.fail(job, f"{job['vendor']} isn't on this cell any more (`studio vendor list`)")
+                images.drop(job.id)
                 return
             env["STUDIO_VENDOR_FILE"] = self.vendor_file(job, added)
         prompt_file = os.path.join(job.dir, "prompt.md")
@@ -606,7 +632,7 @@ class Agentd:
         with open(os.path.join(job.dir, "snapshot.md"), encoding="utf-8") as f:
             snap = f.read()
         item = job["item"]
-        brain = self.brain_note(job)
+        brain = images.prompt(job.get("images")) + self.brain_note(job)
         if job["kind"] == "prototype":
             return (f"You are this person's agent in a studio cell, working unattended on {item['ref']}, "
                     f"approved by @{job['approval']['by']}. The item, as it stood when approved:\n\n{snap}\n\n"
@@ -1226,6 +1252,13 @@ class Agentd:
                        "read_first": job.get("read_first") or [], "read_first_missing": [],
                        "read_first_changed": job.get("read_first_changed") or []})
         rj.save()
+        try:
+            # The reviewer looks at the same pictures the work was done from.
+            shared = images.share(job.get("images"), jid, self.work_gid())
+            if shared:
+                rj.set(images=shared)
+        except Exception:  # noqa: BLE001
+            log(f"{jid}: the pictures weren't copied for the review:\n" + traceback.format_exc())
         with open(os.path.join(rj.dir, "snapshot.md"), "w", encoding="utf-8") as f:
             # The description was written a moment ago by publish(), ledger and all: the
             # reviewer gets it without who did the work.
@@ -1266,6 +1299,7 @@ class Agentd:
                 os.unlink(os.path.join(VENDOR_RUN_DIR, f"{job.id}.json"))
             except OSError:
                 pass
+            images.drop(job.id)
         if job.get("state") in ("done", "blocked", "failed") and wt and os.path.isdir(wt):
             subprocess.run(["systemctl", "stop", f"studio-editor-{job['game']}-{job.id}.service"],
                            capture_output=True, check=False)

@@ -129,6 +129,20 @@ class GitLab:
         """The issues an MR closes when it merges (its "Closes #n")."""
         return self.call("GET", f"/projects/{project_id}/merge_requests/{iid}/closes_issues") or []
 
+    def upload(self, project_id, secret, filename, limit):
+        """A file uploaded to the project (a picture pasted into an issue or a comment), by the
+        secret and name its link carries: its bytes, or None when it's over `limit`."""
+        url = f"{self.base}/projects/{project_id}/uploads/{secret}/{urllib.parse.quote(filename, safe='')}"
+        req = urllib.request.Request(url, method="GET")
+        req.add_header("PRIVATE-TOKEN", self._token)
+        req.add_header("User-Agent", self.ua)
+        try:
+            with self.opener.open(req, timeout=60) as r:
+                data = r.read(limit + 1)
+        except urllib.error.HTTPError as e:
+            raise GitLabError(e.code, e.read()[:500]) from None
+        return data if len(data) <= limit else None
+
     def mr_diff(self, project_id, iid):
         return self.get_all(f"/projects/{project_id}/merge_requests/{iid}/diffs", limit=300)
 
