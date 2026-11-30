@@ -25,7 +25,7 @@ iac/
   terraform/modules/vm/    reusable VM, cloned from the node's cloud-init template
   terraform/xmansion/      root module for X-Mansion (phoenix + rogue); guests.tf is the guest list
   terraform/wolverine/     root module for wolverine (MetaVersig's house, LAB 10.1.0.0/16 on vmbr1)
-  ansible/                 inventory (nodes.yml static; guests.yml and guests-<site>.yml generated), roles, playbooks
+  ansible/                 inventory (nodes.yml and legacy.yml static; guests.yml and guests-<site>.yml generated), roles, playbooks
   scripts/iac.sh           runs everything with the right credentials and settings
 ```
 
@@ -99,6 +99,35 @@ any other guest, and it reaches the studio through studio-gw like a control node
 - The runner never accepts an unknown host key (`StrictHostKeyChecking=yes`), so a studio
   host rebuilt with a new key fails its job until a control node reruns the runner's play.
 - Vault: `5-Decisions/2026-11-16_studio-applies-from-ci`.
+
+## Hand-built guests
+
+Guests built by hand before 2026-10-17 (monitoring, GamingHub, jf, Traefik, Authentik, GitLab)
+come under Ansible in place; Terraform doesn't know them. A host joins Terraform when it is
+rebuilt from code, not by import: the IaC token can only touch pool `iac`, and these guests
+stay outside it. Vault: `1-Projects/iac-adoption`,
+`5-Decisions/2026-11-29_old-hosts-ansible-in-place-terraform-at-rebuild`.
+
+- **Inventory:** `ansible/inventory/legacy.yml`, static. Its hosts are in no group `site.yml`
+  uses, so `site.yml`, the `pve_*` roles and the studio's CI never touch them.
+- **Switches:** `inventory/group_vars/legacy_guests.yml` turns off everything that would
+  restart containers, move a package version or change who can log in (`base_ssh_harden`,
+  `docker_manage_packages`, `docker_manage_daemon_json`, `gitlab_runner_manage_packages`,
+  `service_layout_manage_dirs`). Each host's lines in `legacy.yml` describe it as it is today.
+  Bringing a host to the standard is an MR that turns a switch on for that host, applied in a
+  window: a Docker upgrade or a `daemon.json` change restarts every container on the host.
+- **One host at a time.** Both playbooks refuse to run without `--limit`:
+  ```
+  iac.sh play legacy-adopt.yml --limit <host>            # once: creates the ansible user
+  iac.sh play legacy.yml --limit <host> --check --diff   # the diff goes in the MR
+  iac.sh play legacy.yml --limit <host>
+  iac.sh play legacy.yml --limit <host>                  # again: changed=0
+  ```
+- **First contact** needs no root SSH: `legacy-adopt.yml` creates the `ansible` user through
+  the guest's node (`pct exec`, or the guest agent for a VM), or over SSH as a login that
+  already has sudo (jf).
+- **Not here:** ServiceHub (rebuilt as a VM from code), TrueNAS and pfSense (appliances),
+  openclaw and dangerroom (the agents' machines).
 
 ## Control node setup (once per operator)
 

@@ -1,0 +1,85 @@
+# First contact with a hand-built guest (inventory/legacy.yml): creates the ansible user with
+# the operators' keys (iac/keys/*.pub) and passwordless sudo, and nothing else. Afterwards
+# legacy.yml reaches the guest as ansible, like any Terraform-built guest.
+#   iac.sh play legacy-adopt.yml --limit monitoring
+# No root SSH is needed. The guest is reached the way its legacy_first_contact says:
+#   pct  through its node, with pct exec
+#   qga  through its node, with the QEMU guest agent
+#   ssh  directly, as legacy_first_contact_user (a login that already has sudo there)
+# Safe to rerun: it reports "changed" only when it changed something.
+- name: First contact with a hand-built guest
+  hosts: legacy_guests
+  gather_facts: false
+  vars:
+    legacy_first_contact_user: "{{ lookup('ansible.builtin.env', 'IAC_NODE_USER') | default('claude-agent', true) }}"
+    adopt_key_files: "{{ query('ansible.builtin.fileglob', playbook_dir ~ '/../../keys/*.pub') | sort }}"
+    adopt_keys: "{% for f in adopt_key_files %}{{ lookup('ansible.builtin.file', f) }}\n{% endfor %}"
+    adopt_script: |
+      set -eu
+      export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      changed=0
+      if ! id ansible >/dev/null 2>&1; then
+        useradd --create-home --shell /bin/bash ansible
+        changed=1
+      fi
+      install -d -o ansible -g ansible -m 0700 /home/ansible/.ssh
+      tmp=$(mktemp)
+      trap 'rm -f "$tmp"' EXIT
+      cat > "$tmp" <<'ADOPT_KEYS'
+      {{ adopt_keys | trim }}
+      ADOPT_KEYS
+      if ! cmp -s "$tmp" /home/ansible/.ssh/authorized_keys; then
+        install -o ansible -g ansible -m 0600 "$tmp" /home/ansible/.ssh/authorized_keys
+        changed=1
+      fi
+      printf 'ansible ALL=(ALL) NOPASSWD: ALL\n' > "$tmp"
+      visudo -cf "$tmp" >/dev/null
+      if ! cmp -s "$tmp" /etc/sudoers.d/ansible; then
+        install -o root -g root -m 0440 "$tmp" /etc/sudoers.d/ansible
+        changed=1
+      fi
+      echo "adopt_changed=$changed"
+  tasks:
+    - name: The run names its host
+      ansible.builtin.assert:
+        that: ansible_limit is defined
+        fail_msg: "Pass --limit <host>: first contact is made with one old host at a time."
+      run_once: true
+
+    - name: There is at least one operator key
+      ansible.builtin.assert:
+        that: adopt_key_files | length > 0
+        fail_msg: "No *.pub files in iac/keys"
+
+    - name: Create the ansible user (through the node, pct exec)
+      ansible.builtin.command:
+        argv: [pct, exec, "{{ vmid }}", --, bash, -s]
+        stdin: "{{ adopt_script }}"
+      delegate_to: "{{ pve_node }}"
+      become: true
+      register: adopt_pct
+      changed_when: "'adopt_changed=1' in adopt_pct.stdout"
+      when: legacy_first_contact == 'pct'
+
+    - name: Create the ansible user (through the node, guest agent)
+      ansible.builtin.command:
+        argv: [qm, guest, exec, "{{ vmid }}", --pass-stdin, "1", --timeout, "60", --, bash, -s]
+        stdin: "{{ adopt_script }}"
+      delegate_to: "{{ pve_node }}"
+      become: true
+      register: adopt_qga
+      changed_when: "'adopt_changed=1' in ((adopt_qga.stdout | from_json)['out-data'] | default(''))"
+      failed_when: adopt_qga.rc != 0 or ((adopt_qga.stdout | from_json).exitcode | default(1)) != 0
+      when: legacy_first_contact == 'qga'
+
+    - name: Create the ansible user (over SSH, as a login that has sudo)
+      ansible.builtin.command:
+        argv: [bash, -s]
+        stdin: "{{ adopt_script }}"
+      become: true
+      vars:
+        ansible_user: "{{ legacy_first_contact_user }}"
+        ansible_ssh_private_key_file: ~/.ssh/claude-agent
+      register: adopt_ssh
+      changed_when: "'adopt_changed=1' in adopt_ssh.stdout"
+      when: legacy_first_contact == 'ssh'

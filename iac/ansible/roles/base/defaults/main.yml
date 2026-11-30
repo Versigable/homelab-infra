@@ -6,6 +6,9 @@ base_admin_keys_dir: "{{ role_path }}/../../../keys"
 # only on the hosts it deploys (the studio's: group_vars/studio_gw.yml and studio_private.yml).
 base_admin_key_scopes: []
 base_timezone: America/Denver
+# false on a hand-built host until its root and password logins have moved to named accounts
+# with keys (inventory/group_vars/legacy_guests.yml): the role then leaves sshd as it found it.
+base_ssh_harden: true
 base_packages:
   - acl
   - ca-certificates

@@ -1,8 +1,25 @@
 # Pinned to releases at least two weeks old; bump through an MR.
-docker_version: "5:29.8.2-1~debian.13~trixie"
-docker_compose_version: "5.6.0-1~debian.13~trixie"
+docker_engine_version: "29.8.2"
+docker_compose_plugin_version: "5.6.0"
+# Docker names its packages after the Debian release, so the same pin works on Debian 12 and 13.
+docker_version: "5:{{ docker_engine_version }}-1~debian.{{ ansible_facts['distribution_major_version'] }}~{{ ansible_facts['distribution_release'] }}"
+docker_compose_version: "{{ docker_compose_plugin_version }}-1~debian.{{ ansible_facts['distribution_major_version'] }}~{{ ansible_facts['distribution_release'] }}"
+# false: leave the host's Docker packages and apt source alone. For a hand-built host, where the
+# upgrade to the pin restarts every container and so gets its own window.
+docker_manage_packages: true
+# Source files from a hand install. They name another key file than ours, and apt refuses two
+# sources for one repository with different keys, so they go before ours is added.
+docker_legacy_apt_sources:
+  - /etc/apt/sources.list.d/docker.list
 # Same log limits as the compose files in hosts/*/compose.
+docker_log_driver: json-file
 docker_log_max_size: 10m
 docker_log_max_file: "3"
 # Extra daemon.json keys for one host or group, e.g. the NVIDIA runtime on the studio Forge.
 docker_daemon_extra: {}
+# false: leave daemon.json alone (a change to it restarts Docker and every container).
+docker_manage_daemon_json: true
+docker_daemon_settings: >-
+  {{ {'log-driver': docker_log_driver,
+      'log-opts': {'max-size': docker_log_max_size, 'max-file': docker_log_max_file}}
+     | combine(docker_daemon_extra) }}

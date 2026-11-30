@@ -1,0 +1,84 @@
+# Guests built by hand before 2026-10-17, which Terraform doesn't know. Listed here so Ansible
+# can bring their platform under code in place (vault: 1-Projects/iac-adoption,
+# 5-Decisions/2026-11-29_old-hosts-ansible-in-place-terraform-at-rebuild).
+#
+# They are in no group site.yml uses (not lxc_guests, vm_guests or docker_hosts), so site.yml,
+# the pve_* roles and the studio's CI never touch them. Only playbooks/legacy-adopt.yml and
+# playbooks/legacy.yml do, one host at a time.
+#
+# Each host's variables describe it as it is today, so a first run changes as little as
+# possible; group_vars/legacy_guests.yml turns off what would restart containers or change who
+# can log in. Bringing a host to the standard is an MR that edits its lines here.
+# legacy_first_contact: how legacy-adopt.yml creates the ansible user (pct, qga or ssh).
+legacy_guests:
+  hosts:
+    monitoring:
+      ansible_host: 10.1.0.5
+      vmid: 302
+      pve_node: wolverine
+      legacy_first_contact: pct
+      base_timezone: Etc/UTC
+    gaminghub:
+      ansible_host: 10.0.1.9
+      vmid: 109
+      pve_node: rogue
+      legacy_first_contact: pct
+      base_timezone: Etc/UTC
+      service_layout_runner_sudo:
+        - /usr/bin/docker
+        - /usr/bin/install
+        - /bin/mkdir
+        - /bin/chmod
+        - /bin/chown
+      service_layout_runner_sudo_defaults: "{{ legacy_deploy_sudo_defaults }}"
+    # No answer from its guest agent, so first contact goes over SSH as a login that has sudo.
+    jf:
+      ansible_host: 10.0.1.8
+      vmid: 108
+      pve_node: rogue
+      legacy_first_contact: ssh
+      service_layout_runner_sudo:
+        - /usr/bin/docker
+        - /usr/bin/install
+    traefik:
+      ansible_host: 10.0.2.5
+      ansible_port: 2022
+      vmid: 100
+      pve_node: phoenix
+      legacy_first_contact: qga
+      service_layout_runner_sudo:
+        - /usr/bin/docker
+        - /usr/bin/install
+      service_layout_runner_sudo_defaults: "{{ ['!authenticate'] + legacy_deploy_sudo_defaults }}"
+    authentik:
+      ansible_host: 10.0.1.3
+      vmid: 101
+      pve_node: phoenix
+      legacy_first_contact: pct
+      base_timezone: Etc/UTC
+      service_layout_runner_sudo:
+        - /usr/bin/install
+        - /bin/mkdir
+        - /usr/bin/mkdir
+        - /bin/chown
+        - /usr/bin/chown
+        - /bin/chmod
+        - /usr/bin/chmod
+        - /usr/bin/docker
+        - /usr/bin/systemctl
+    # Not deployed by CI: no registered runner and no SOPS key, so it is not in legacy_gitops.
+    gitlab:
+      ansible_host: 10.0.1.13
+      vmid: 102
+      pve_node: phoenix
+      legacy_first_contact: pct
+      base_timezone: Etc/UTC
+  children:
+    # Hosts whose app is deployed by GitOps CI: runner, SOPS key, the runner's sudo rules.
+    legacy_gitops:
+      hosts:
+        monitoring:
+        gaminghub:
+        jf:
+        traefik:
+        authentik:
