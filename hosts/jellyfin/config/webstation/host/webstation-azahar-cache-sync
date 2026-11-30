@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Shares Azahar's (3DS) OpenGL shader caches between the three jf webstations. Installed by
+# scripts/deploy-webstation.sh as /usr/local/sbin/webstation-azahar-cache-sync, run hourly by root's
+# /etc/cron.d/webstation-azahar-cache-sync (output to the journal, tag webstation-azahar-cache-sync).
+#
+# Why: OpenGL Azahar compiles a shader the first time a game needs it, which hitches (new areas in Luigi's Mansion:
+# Dark Moon), and keeps the result per station. Azahar precompiles the whole cache on its loading screen at game
+# start, so once a station has another's cache, what any station has built no longer hitches there. (The
+# background-compile option exists only in Azahar's Vulkan renderer, which stalls at ~4 FPS on these stations.)
+#
+# For each game (title id), the station with the largest transferable cache is the source; its transferable and
+# precompiled files go to every station whose copy is smaller. Same Azahar build, GPU and driver on all three, so the
+# precompiled program binaries carry over (Azahar rebuilds them if not). A station running Azahar is never written to:
+# it writes its own cache as it plays. Silent unless it copies or skips something. One run at a time (flock).
+set -uo pipefail
+exec 9>/run/webstation-azahar-cache-sync.lock
+flock -n 9 || exit 0
+B=/home/jf/webstation-hub
+declare -A C=([1]=romm-webstation [2]=romm-webstation-2 [3]=romm-webstation-3)
+declare -A D=([1]=$B/config [2]=$B/config-2 [3]=$B/config-3)
+rel=.local/share/azahar-emu/shaders/opengl
+busy() { docker exec "${C[$1]}" ps -eo args 2>/dev/null | grep -v grep | grep -qi azahar; }
+titles=$(for n in 1 2 3; do ls "${D[$n]}/$rel/transferable" 2>/dev/null; done | sort -u)
+for t in $titles; do
+  src=""; best=0
+  for n in 1 2 3; do
+    s=$(stat -c %s "${D[$n]}/$rel/transferable/$t" 2>/dev/null || echo 0)
+    [ "$s" -gt "$best" ] && { best=$s; src=$n; }
+  done
+  [ -n "$src" ] || continue
+  for n in 1 2 3; do
+    [ "$n" = "$src" ] && continue
+    have=$(stat -c %s "${D[$n]}/$rel/transferable/$t" 2>/dev/null || echo 0)
+    [ "$have" -ge "$best" ] && continue
+    if busy "$n" || busy "$src"; then echo "$t: jf $src or jf $n is running Azahar; next hour"; continue; fi
+    for sub in transferable precompiled/separable; do
+      f="${D[$src]}/$rel/$sub/$t"
+      [ -f "$f" ] || continue
+      install -d -o 1000 -g 1000 "${D[$n]}/$rel/$sub"
+      cp -p "$f" "${D[$n]}/$rel/$sub/$t.part" && mv "${D[$n]}/$rel/$sub/$t.part" "${D[$n]}/$rel/$sub/$t"
+      chown 1000:1000 "${D[$n]}/$rel/$sub/$t"
+    done
+    echo "$t: jf $src ($best bytes) -> jf $n (had $have)"
+  done
+done
