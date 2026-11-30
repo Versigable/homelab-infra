@@ -77,9 +77,12 @@ services:
         target: /romm-homelab/player-save-shim.js
       - source: romm_homelab_start
         target: /romm-homelab/start.sh
-      # Per-user container pins for streaming game claims (config.yml streaming.user_pins),
-      # patched into /backend/endpoints/streaming.py at start. Remove if RomM grows its own.
-      - source: romm_homelab_user_pins_patch
+      # Container pins for streaming game claims, per game, per platform and per user
+      # (config.yml streaming.game_pins / platform_pins / user_pins), patched into
+      # /backend/endpoints/streaming.py at start. Remove if RomM grows its own. The config's
+      # name carries the version: compose leaves out inline config content from its change
+      # hash, so a new name is what makes the deploy recreate RomM (and patch a fresh file).
+      - source: romm_homelab_pins_patch_v2
         target: /romm-homelab/user-pins-patch.py
     entrypoint: ["/bin/bash", "/romm-homelab/start.sh"]
     command: ["/init"]
@@ -177,25 +180,38 @@ configs:
           if (gm && typeof gm.loadState === "function" && typeof gm.loadSaveFiles === "function") hook(gm);
         }, 50);
       })();
-  romm_homelab_user_pins_patch:
+  romm_homelab_pins_patch_v2:
     content: |
-      # Inside the romm container: /src/.venv/bin/python3 -I - < romm-user-pins-patch.py
-      # homelab patch for RomM 5.4.0: per-user container pins for streaming game claims.
+      # Inside the romm container: /src/.venv/bin/python3 -I - < romm-user-pins-patch.py   (or a path to a copy, for a dry run)
+      # homelab patch for RomM 5.4.0: container pins for streaming game claims, per game, per platform and per user.
       #   config.yml  streaming:
-      #                 user_pins:
-      #                   - user: arsenalstan          # RomM username, case-insensitive
-      #                     platforms: [switch]        # platform slugs; omitted or empty = every platform
-      #                     containers: [jf webstation 3]   # container entry labels, case-insensitive
-      # A matching pin narrows that user's claim to the named containers (still config order, still first free).
-      # A pin naming no container in the platform's pool is ignored (logged), so a typo never strands a player.
-      # Only the claim path (_streamable_rom) is narrowed: session status, joins and the fleet view keep the full pool,
-      # so a pinned user's session is still found wherever it runs. Idempotent (marker); prints what it did.
+      #                 game_pins:                     # these games go only to these containers
+      #                   - games: [The Legend of Zelda - Tears of the Kingdom]   # the ROM's library name (fs_name or
+      #                                                                           # fs_name_no_ext), case-insensitive
+      #                     containers: [forge webstation, jf webstation 3]       # container entry labels, case-insensitive
+      #                 platform_pins:                 # every other game of these platforms
+      #                   - platforms: [switch]
+      #                     containers: [jf webstation, jf webstation 2, jf webstation 3]
+      #                 user_pins:                     # on top of the above, per RomM user (case-insensitive)
+      #                   - user: arsenalstan
+      #                     platforms: [switch]        # omitted or empty = every platform
+      #                     containers: [jf webstation 3]
+      # Order: the first matching game pin, else the first matching platform pin, narrows the pool; then the first matching
+      # user pin narrows what is left. The claim still walks config order and takes the first free container.
+      # Nothing strands a player: a pin naming no container in what's left is ignored (logged), and a user pin that would
+      # leave nothing yields to the game or platform pin (capacity first). Only the claim path (_streamable_rom) is
+      # narrowed: session status, joins and the fleet view keep the full pool, so a session is found wherever it runs.
+      # Idempotent (marker); prints what it did. v1 (user pins only) was marker "homelab-user-pins": a container still
+      # holding v1 is reported, since the image's file is patched fresh on every recreate.
       import pathlib, sys
-      MARK = "homelab-user-pins"
-      f = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "/backend/endpoints/streaming.py")  # a copy, for a dry run
+      MARK = "homelab-pins-v2"
+      f = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "/backend/endpoints/streaming.py")
       src = f.read_text()
       if MARK in src:
-          print("[homelab pins] streaming.py already patched")
+          print("[homelab pins] streaming.py already patched (v2: game, platform and user pins)")
+          sys.exit(0)
+      if "homelab-user-pins" in src:
+          print("[homelab pins] streaming.py holds the v1 patch; recreate the container to apply v2")
           sys.exit(0)
       anchor = ('    assert_rom_visible(request, rom, not_found_detail="ROM not found")\n'
                 "    platform = rom.platform_slug\n"
@@ -204,43 +220,78 @@ configs:
           print("[homelab pins] anchor not found exactly once; not applied (RomM changed?)")
           sys.exit(0)
       helper = '''
-      # homelab-user-pins (homelab-infra hosts/servicehub/compose/romm.yml): config.yml streaming.user_pins
-      def _homelab_user_pins(request: Request, platform: str, candidates: list) -> list:
-          """Narrow a user's game claim to the containers a streaming.user_pins entry names
-          (entry labels, config order kept). No pin, or a pin naming nothing in the pool, leaves
-          the pool as it is, so a typo never strands a player."""
+      # homelab-pins-v2 (homelab-infra hosts/servicehub/compose/romm.yml): config.yml streaming.game_pins,
+      # streaming.platform_pins and streaming.user_pins
+      def _homelab_pin_labels(pin) -> set:
+          return {str(c).casefold() for c in (pin.get("containers") or [])}
+
+
+      def _homelab_pin_keep(candidates: list, want: set) -> list:
+          return [c for c in candidates if str(c.container_label or c.label or "").casefold() in want]
+
+
+      def _homelab_pins(request: Request, rom, platform: str, candidates: list) -> list:
+          """Narrow a game claim by streaming.game_pins / platform_pins, then streaming.user_pins
+          (entry labels, config order kept). A pin naming nothing that is left is ignored, so a typo
+          never strands a player."""
           try:
               cm.get_config()  # re-reads config.yml, as the container resolver does
               raw = getattr(cm, "_raw_config", None) or {}
-              pins = (raw.get("streaming") or {}).get("user_pins") or []
-              user = str(getattr(getattr(request, "user", None), "username", "") or "").casefold()
+              streaming = raw.get("streaming") or {}
               plat = str(platform or "").lower()
-              for pin in pins:
+              names = {str(getattr(rom, a, "") or "").casefold() for a in ("fs_name", "fs_name_no_ext")} - {""}
+              pool, why = candidates, None
+              for pin in streaming.get("game_pins") or []:
+                  if not isinstance(pin, dict):
+                      continue
+                  if not names & {str(g).casefold() for g in (pin.get("games") or [])}:
+                      continue
+                  kept = _homelab_pin_keep(candidates, _homelab_pin_labels(pin))
+                  if kept:
+                      pool, why = kept, "game pin"
+                  else:
+                      log.warning(f"homelab game pin for {getattr(rom, 'fs_name', '?')} names no container in its pool; ignored")
+                  break
+              if why is None:
+                  for pin in streaming.get("platform_pins") or []:
+                      if not isinstance(pin, dict) or plat not in [str(p).lower() for p in (pin.get("platforms") or [])]:
+                          continue
+                      kept = _homelab_pin_keep(candidates, _homelab_pin_labels(pin))
+                      if kept:
+                          pool, why = kept, "platform pin"
+                      else:
+                          log.warning(f"homelab platform pin for {plat} names no container in its pool; ignored")
+                      break
+              user = str(getattr(getattr(request, "user", None), "username", "") or "").casefold()
+              for pin in streaming.get("user_pins") or []:
                   if not isinstance(pin, dict) or str(pin.get("user", "")).casefold() != user:
                       continue
                   plats = [str(p).lower() for p in (pin.get("platforms") or [])]
                   if plats and plat not in plats:
                       continue
-                  want = {str(c).casefold() for c in (pin.get("containers") or [])}
-                  kept = [c for c in candidates if str(c.container_label or c.label or "").casefold() in want]
+                  kept = _homelab_pin_keep(pool, _homelab_pin_labels(pin))
                   if kept:
-                      log.info(f"homelab user pin: {user} on {plat} -> {[c.container_label or c.label for c in kept]}")
-                      return kept
-                  log.warning(f"homelab user pin for {user} on {plat} names no container in its pool; ignored")
+                      pool, why = kept, (why + " + user pin") if why else "user pin"
+                  else:
+                      log.warning(f"homelab user pin for {user} on {plat} leaves no container ({why or 'pool'}); ignored")
+                  break
+              if why:
+                  log.info(f"homelab pins ({why}): {user} {getattr(rom, 'fs_name', '?')} -> {[c.container_label or c.label for c in pool]}")
+              return pool
           except Exception as exc:
-              log.warning(f"homelab user pin check failed ({type(exc).__name__}: {exc}); using the full pool")
+              log.warning(f"homelab pin check failed ({type(exc).__name__}: {exc}); using the full pool")
           return candidates
 
       '''
       src = src.replace("\ndef _streamable_rom(", helper + "\ndef _streamable_rom(", 1)
-      src = src.replace(anchor, anchor + "    candidates = _homelab_user_pins(request, platform, candidates)  # " + MARK + "\n", 1)
+      src = src.replace(anchor, anchor + "    candidates = _homelab_pins(request, rom, platform, candidates)  # " + MARK + "\n", 1)
       if "import config_manager as cm" not in src:
           assert src.count("\nfrom logger.logger import log\n") == 1, "no logger import to anchor on"
           src = src.replace("\nfrom logger.logger import log\n",
                             "\nfrom logger.logger import log\nfrom config.config_manager import config_manager as cm  # " + MARK + "\n", 1)
       compile(src, str(f), "exec")
       f.write_text(src)
-      print("[homelab pins] streaming.py patched: per-user container pins (config.yml streaming.user_pins)")
+      print("[homelab pins] streaming.py patched: game, platform and user container pins (config.yml streaming.*_pins)")
   romm_homelab_start:
     content: |
       #!/usr/bin/env bash
