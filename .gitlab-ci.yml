@@ -443,6 +443,19 @@ deploy-navidrome:
         - hosts/navidrome/**/*
 
 # ============================================================
+# Audiobookshelf (LXC 121 on phoenix, built by iac/)
+# ============================================================
+deploy-audiobookshelf:
+  stage: deploy
+  tags: ["audiobookshelf"]
+  script:
+    - bash hosts/audiobookshelf/scripts/deploy.sh
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      changes:
+        - hosts/audiobookshelf/**/*
+
+# ============================================================
 # Wolverine game host (LXC 304 on wolverine, built by iac/). One job per game.
 # The first deploy downloads the game and waits for it to answer Steam queries.
 # ============================================================

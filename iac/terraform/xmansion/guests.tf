@@ -37,6 +37,20 @@ locals {
       groups      = ["docker_hosts", "navidrome"]
       description = "Navidrome (private music, 3 accounts). App: homelab-infra hosts/navidrome (GitOps). Vault: 1-Projects/navidrome-music."
     }
+    # On phoenix next to TrueNAS, like Navidrome. Its own guest, not a container on jf: jf
+    # holds the GPU, the arr stack and the VPN, and public services stay off it.
+    audiobookshelf = {
+      vmid        = 121
+      node        = "phoenix"
+      ip          = "10.0.1.21"
+      cores       = 1
+      memory      = 1024
+      swap        = 512
+      disk        = 16
+      tags        = ["audiobookshelf"]
+      groups      = ["docker_hosts", "audiobookshelf"]
+      description = "Audiobookshelf (audiobooks, per-user progress). App: homelab-infra hosts/audiobookshelf (GitOps). Vault: 1-Projects/audiobookshelf."
+    }
     # One per node, each running a replica of both cloudflared tunnels (main + tunnel B), so
     # WARP and breakglass survive either node going down. Vault: 1-Projects/tunnel-redundancy.
     "cf-tunnel-1" = {

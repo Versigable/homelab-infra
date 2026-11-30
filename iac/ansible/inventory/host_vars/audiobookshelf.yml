@@ -1,0 +1,22 @@
+# Root-only container options, applied on the node by pve_lxc_rootonly.
+# keyctl is for Docker inside the unprivileged container.
+lxc_features: nesting=1,keyctl=1
+
+# The audiobooks folder of Liberry/media, which Jellyfin also serves: one copy, filled over
+# SMB (the `media` share, later by Libation). Read-only on the node, as for Navidrome: phoenix
+# writing into an NFS share of TrueNAS (its own VM) froze TrueNAS on 2026-10-23.
+lxc_node_nfs_mounts:
+  - src: "10.0.1.7:/mnt/Liberry/media/Audio Books"
+    path: /mnt/audiobooks
+    ro: true
+# shared=1: the same NFS path exists on every node, so the LXC can migrate (as Navidrome).
+lxc_bind_mounts:
+  - id: mp0
+    host_path: /mnt/audiobooks
+    guest_path: /srv/audiobooks
+    options: shared=1,ro=1
+# The pre-start hookscript waits for this before the container may start.
+lxc_wait_mounts:
+  - /mnt/audiobooks
+
+service_layout_name: audiobookshelf

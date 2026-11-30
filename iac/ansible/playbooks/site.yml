@@ -89,6 +89,15 @@
     - sops_age
     - service_layout
 
+# No sops_age: Audiobookshelf has no secret to deploy (it keeps its own token key in its
+# database).
+- name: Audiobookshelf host platform (the app itself is deployed by GitOps CI from hosts/audiobookshelf)
+  hosts: audiobookshelf
+  become: true
+  roles:
+    - gitlab_runner
+    - service_layout
+
 - name: Ente host platform (the app itself is deployed by GitOps CI from hosts/ente)
   hosts: ente
   become: true

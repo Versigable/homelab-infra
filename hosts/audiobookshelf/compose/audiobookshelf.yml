@@ -1,0 +1,39 @@
+# Audiobookshelf: audiobook server (LXC 121) with its own accounts, one per listener, each
+# with their own progress synced across their devices. No Authentik forward-auth: the
+# mobile apps log in to Audiobookshelf directly. Deployed by scripts/deploy.sh.
+name: audiobookshelf
+
+services:
+  audiobookshelf:
+    # PINNED. Upgrade deliberately, in its own MR. ghcr.io, not Docker Hub, whose
+    # anonymous pull limit already failed arr pipelines #222 and #226.
+    image: ghcr.io/advplyr/audiobookshelf:2.37.2
+    container_name: audiobookshelf
+    # The audiobookshelf service user from iac/ (role service_layout), which owns the
+    # config and metadata dirs. deploy.sh writes its uid and gid into .env.
+    user: "${ABS_UID}:${ABS_GID}"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "13378:13378"
+    env_file:
+      - .env
+    environment:
+      # Listen on an unprivileged port: with cap_drop ALL and a non-root user, the
+      # image's default port 80 can't be bound.
+      - PORT=13378
+      - CONFIG_PATH=/config
+      - METADATA_PATH=/metadata
+    volumes:
+      # SQLite database, covers and caches, on the LXC disk. Never NFS (SQLite locking).
+      # Keep "Store metadata with item" off in the library settings, so nothing is
+      # written into the (read-only) book folders.
+      - /home/audiobookshelf/audiobookshelf-hub/config:/config
+      - /home/audiobookshelf/audiobookshelf-hub/data:/metadata
+      # Liberry/media audiobooks: NFS on phoenix, bind-mounted read-only into the LXC.
+      # Added once as a library by the admin in the web UI (path /audiobooks). The folder
+      # watcher doesn't see changes made on the NFS server; set a scheduled library scan.
+      - /srv/audiobooks:/audiobooks:ro
+    restart: unless-stopped
