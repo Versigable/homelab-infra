@@ -300,7 +300,7 @@ show_welcome = false
 skip_boot_anim = true
 
 [display.quality]
-surface_scale = 2
+surface_scale = 3
 
 [input.bindings]
 port1 = '030081b85e0400008e02000014010000'
