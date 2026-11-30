@@ -1,0 +1,59 @@
+# A second pass of Proxmox's own onboot autostart, some minutes after boot.
+#
+# pve-guests.service runs `pvesh create /nodes/localhost/startall` once at boot. startall waits
+# for quorum before it starts, but if quorum drops while it works through the start order
+# (including during a guest's `up=` delay) it aborts the whole run and never tries again.
+# On 2026-11-30 the lab was power-cycled: phoenix started TrueNAS (order=1, up=120), the switch
+# dropped every link twice during the next few minutes (11:19-11:23), startall hit
+# "cluster not ready - no quorum?" at 11:19:57, and no other phoenix guest started. ServiceHub
+# on rogue failed too: its TrueNAS mount wasn't there yet.
+#
+# The second pass waits until quorum has been stable for a while and runs startall again.
+# startall skips guests that are already running and those without onboot=1, so it only
+# starts what the boot pass missed. Side effect: an onboot guest a human stops in the first
+# minutes after boot is started again by this pass.
+# Vault: 3-Resources/runbooks/x-mansion-power-cycle.md (2026-11-30 timeline).
+- name: Second-pass autostart script
+  ansible.builtin.template:
+    src: iac-pve-guests-retry.sh.j2
+    dest: /usr/local/sbin/iac-pve-guests-retry
+    mode: "0755"
+  when: pve_guests_retry_enabled | bool
+
+- name: Second-pass autostart service and timer
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: "0644"
+  loop:
+    - iac-pve-guests-retry.service
+    - iac-pve-guests-retry.timer
+  notify: Reload systemd
+  when: pve_guests_retry_enabled | bool
+
+- name: Flush handlers so systemd sees the units
+  ansible.builtin.meta: flush_handlers
+
+- name: Second-pass autostart timer enabled (runs at next boot)
+  ansible.builtin.systemd_service:
+    name: iac-pve-guests-retry.timer
+    enabled: true
+  # Don't start it now: on a running node OnBootSec has already passed, so starting the
+  # timer would run the pass right away. It only needs to be armed for the next boot.
+  when: pve_guests_retry_enabled | bool
+  # In --check the unit file isn't written, so systemd can't find it yet.
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Look for the timer on a node where the pass is off
+  ansible.builtin.stat:
+    path: /etc/systemd/system/iac-pve-guests-retry.timer
+  register: pve_guests_retry_timer_file
+  when: not (pve_guests_retry_enabled | bool)
+
+- name: Second-pass autostart timer disabled where the pass is off
+  ansible.builtin.systemd_service:
+    name: iac-pve-guests-retry.timer
+    enabled: false
+  when:
+    - not (pve_guests_retry_enabled | bool)
+    - pve_guests_retry_timer_file.stat.exists

@@ -1,0 +1,30 @@
+#!/bin/bash
+# Managed by homelab-infra iac/ansible (role pve_guests_retry).
+# Second pass of the onboot autostart: wait for stable quorum, then run startall again.
+# startall only starts onboot guests that aren't running.
+set -u
+
+stable_for={{ pve_guests_retry_stable_seconds | int }}
+wait_max={{ pve_guests_retry_wait_seconds | int }}
+
+quorate() { pvecm status 2>/dev/null | grep -qE '^Quorate:[[:space:]]+Yes'; }
+
+since=""
+while :; do
+    if quorate; then
+        since=${since:-$SECONDS}
+        if (( SECONDS - since >= stable_for )); then
+            break
+        fi
+    else
+        since=""
+    fi
+    if (( SECONDS >= wait_max )); then
+        echo "quorum not stable for ${stable_for}s within ${wait_max}s; starting nothing" >&2
+        exit 1
+    fi
+    sleep 5
+done
+
+echo "quorum stable for ${stable_for}s; starting onboot guests that aren't running"
+exec pvesh create /nodes/localhost/startall
