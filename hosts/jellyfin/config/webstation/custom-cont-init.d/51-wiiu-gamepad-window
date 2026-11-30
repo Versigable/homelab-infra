@@ -1,0 +1,166 @@
+#!/usr/bin/with-contenv bash
+# Runs as root on every container start (LinuxServer custom-cont-init.d), after the image
+# has written labwc's rc.xml from its template and before labwc and the broker start.
+# Gives Wii U games their second screen, laid out like our 3DS setup: the TV picture
+# fullscreen, the GamePad screen small at the middle right, always on top, and tappable
+# with the mouse.
+#
+# Cemu can't draw both screens in one window. It can open the GamePad in a window of its
+# own ("GamePad View"), which on a webstation would open at a default size somewhere over
+# the fullscreen game, with a title bar. Three things make it the layout above:
+#   1. A labwc window rule for that window: no title bar, 480x270 at 1440,405 on the
+#      1920x1080 stream (a quarter of the width, the 3DS small-screen proportion, centred
+#      on the right edge), always on top, and it doesn't take focus when it opens.
+#      The image regenerates rc.xml at every start, so the rule is added again each time.
+#   2. Cemu's settings.xml: <open_pad>true</open_pad>, so the window opens with the game.
+#      The broker patches its own keys into the same file before each launch and leaves
+#      this one alone.
+#   3. Player 1 is a Wii U GamePad. The image ships four Pro Controller profiles, and a
+#      Pro Controller has no touch screen, so taps on the GamePad window went nowhere.
+#      The broker has a GamePad profile for player 1 but writes it only when
+#      controller0.xml is missing, and it binds it to a pad id these stations don't
+#      report. So: when controller0.xml is still the image's untouched default, it is
+#      replaced by the broker's own GamePad profile, bound to the pad id the default
+#      used. The default is kept beside it as controller0.xml.pro-default. A profile
+#      anyone has changed is left alone. Players 2-4 stay Pro Controllers.
+#
+# Tested 2026-11-30 on jf webstation 2 with Mario Kart 8: both screens as described, the
+# pad's buttons work, and a tap on the GamePad screen selects the menu entry under it.
+#
+# To move or resize the window, change PAD_* below. Whatever can't be patched safely is
+# left as it is, with a log line.
+# Optional $1 $2 $3: rc.xml, Cemu's config folder and the image's default Cemu folder
+# (for testing on copies).
+
+/lsiopy/bin/python3 -I - "${1:-/config/.config/labwc/rc.xml}" "${2:-/config/.config/Cemu}" "${3:-/defaults/Cemu}" <<'PY'
+import os
+import pwd
+import shutil
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+TAG = "[wiiu-gamepad-window]"
+MARK = "homelab-infra 51-wiiu-gamepad-window"
+PAD_W, PAD_H = 480, 270
+PAD_X, PAD_Y = 1920 - PAD_W, (1080 - PAD_H) // 2
+rc, cemu_dir, defaults = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
+abc = pwd.getpwnam("abc")
+
+
+def write(path: Path, data: bytes, mode: int, uid: int, gid: int) -> None:
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    os.chown(tmp, uid, gid)
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+
+
+# 1. labwc: the rule for Cemu's GamePad window.
+RULE = f"""    <!-- {MARK}: Cemu's GamePad screen, small at the middle right, on top -->
+    <windowRule title="GamePad View" serverDecoration="no" skipTaskbar="yes" skipWindowSwitcher="yes" ignoreFocusRequest="yes">
+      <action name="ResizeTo" width="{PAD_W}" height="{PAD_H}" />
+      <action name="MoveTo" x="{PAD_X}" y="{PAD_Y}" />
+      <action name="ToggleAlwaysOnTop" />
+    </windowRule>
+"""
+CLOSE = "  </windowRules>"
+try:
+    text = rc.read_text(encoding="utf-8")
+    st = rc.stat()
+    if MARK in text:
+        print(f"{TAG} labwc rule already there")
+    elif text.count(CLOSE) != 1:
+        print(f"{TAG} no single <windowRules> block in {rc}; labwc left as it is")
+    else:
+        new = text.replace(CLOSE, RULE + CLOSE)
+        ET.fromstring(new)  # must still be well-formed
+        write(rc, new.encode("utf-8"), st.st_mode & 0o777, st.st_uid, st.st_gid)
+        print(f"{TAG} labwc rule added: GamePad View {PAD_W}x{PAD_H} at {PAD_X},{PAD_Y}, always on top")
+except (OSError, ET.ParseError) as exc:
+    print(f"{TAG} cannot patch {rc}: {exc}; labwc left as it is")
+
+# A station where Cemu has never run: the image's desktop autostart copies its defaults
+# only when this folder is missing, and it runs after this script. Copy them here first,
+# as that autostart would, so creating the folder below doesn't cost players 2-4 their
+# profiles.
+if not cemu_dir.exists() and defaults.is_dir() and cemu_dir.parent.is_dir():
+    try:
+        shutil.copytree(defaults, cemu_dir)
+        for path in [cemu_dir, *cemu_dir.rglob("*")]:
+            os.chown(path, abc.pw_uid, abc.pw_gid)
+        print(f"{TAG} copied the image's Cemu defaults into {cemu_dir}")
+    except OSError as exc:
+        print(f"{TAG} could not copy {defaults}: {exc}")
+if not cemu_dir.is_dir():
+    # Never make the folder (or its parents) here as root: the autostart copies the
+    # defaults at this start, and the next start sets the rest.
+    print(f"{TAG} {cemu_dir} isn't there yet; Cemu is set up at the next container start")
+    raise SystemExit(0)
+
+# 2. Cemu: open the GamePad window with the game.
+settings = cemu_dir / "settings.xml"
+try:
+    if settings.exists():
+        root = ET.parse(settings).getroot()
+        if root.tag != "content":
+            raise ET.ParseError(f"root is <{root.tag}>, not <content>")
+        st = settings.stat()
+        mode, uid, gid = st.st_mode & 0o777, st.st_uid, st.st_gid
+    else:
+        # The broker seeds the same root when the file is missing, and adds its own keys.
+        root = ET.Element("content")
+        mode, uid, gid = 0o644, abc.pw_uid, abc.pw_gid
+    node = root.find("open_pad")
+    if node is not None and (node.text or "").strip() == "true":
+        print(f"{TAG} Cemu open_pad already true")
+    else:
+        if node is None:
+            node = ET.SubElement(root, "open_pad")
+        node.text = "true"
+        # Written the way the broker writes this file, so the two never fight over its shape.
+        fd, tmp = tempfile.mkstemp(dir=settings.parent, prefix="settings.xml.", suffix=".tmp")
+        os.close(fd)
+        ET.ElementTree(root).write(tmp, encoding="UTF-8", xml_declaration=True)
+        os.chown(tmp, uid, gid)
+        os.chmod(tmp, mode)
+        os.replace(tmp, settings)
+        print(f"{TAG} Cemu open_pad set to true")
+except (OSError, ET.ParseError) as exc:
+    print(f"{TAG} cannot patch {settings}: {exc}; Cemu left as it is")
+
+# 3. Cemu: player 1 is a Wii U GamePad, so the GamePad screen takes taps.
+profile = cemu_dir / "controllerProfiles" / "controller0.xml"
+default_profile = defaults / "controllerProfiles" / "controller0.xml"
+try:
+    current = profile.read_bytes() if profile.exists() else None
+    if current is None:
+        print(f"{TAG} no {profile.name} yet; the broker seeds its GamePad profile at the first launch")
+    elif b"<type>Wii U GamePad</type>" in current:
+        print(f"{TAG} player 1 is already a Wii U GamePad")
+    elif not default_profile.exists() or current != default_profile.read_bytes():
+        print(f"{TAG} {profile.name} isn't the image's default; player 1 left as it is")
+    else:
+        uuid = ET.fromstring(current).findtext("controller/uuid")
+        if not uuid:
+            raise ValueError("the default profile names no pad id")
+        # The broker's own GamePad profile and button map, bound to the pad id the
+        # image's default profile uses (the broker's built-in ids are name-based ones
+        # that SDL doesn't report here).
+        os.environ["CEMU_PAD_UUIDS"] = uuid
+        from webstation_broker.emulators import cemu as broker_cemu
+
+        gamepad = broker_cemu._pad_profile_xml()
+        parsed = ET.fromstring(gamepad)
+        if parsed.findtext("type") != "Wii U GamePad" or parsed.findtext("controller/uuid") != uuid:
+            raise ValueError("the broker's profile isn't a GamePad on that pad id")
+        st = profile.stat()
+        keep = profile.with_name(profile.name + ".pro-default")
+        write(keep, current, st.st_mode & 0o777, st.st_uid, st.st_gid)
+        write(profile, gamepad.encode("utf-8"), st.st_mode & 0o777, st.st_uid, st.st_gid)
+        print(f"{TAG} player 1 is now a Wii U GamePad on pad {uuid} (default kept as {keep.name})")
+except Exception as exc:  # the broker's module is not ours: any surprise leaves player 1 alone
+    print(f"{TAG} cannot switch player 1 to a GamePad: {type(exc).__name__}: {exc}; left as it is")
+PY
