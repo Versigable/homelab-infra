@@ -4,9 +4,9 @@
 # in config order, so instance 1 stays the warm one.
 #
 #   instance  container          /config     vCPUs      broker (RomM, LAN)      player path (Traefik)  media (UDP)
-#   1         romm-webstation    ../config   0-5        http://10.0.1.8:3010    /streaming             7787
-#   2         romm-webstation-2  ../config-2 4-9        http://10.0.1.8:3020    /streaming-2           7783
-#   3         romm-webstation-3  ../config-3 8-11,0-1   http://10.0.1.8:3030    /streaming-3           7784
+#   1         romm-webstation    ../config   0-7        http://10.0.1.8:3010    /streaming             7787
+#   2         romm-webstation-2  ../config-2 4-11       http://10.0.1.8:3020    /streaming-2           7783
+#   3         romm-webstation-3  ../config-3 8-15       http://10.0.1.8:3030    /streaming-3           7784
 #
 # Media goes over UDP (Selkies WebRTC mode) since 2026-11-07: vault decision
 # 5-Decisions/2026-11-07_webstations-webrtc-udp. Each instance's UDP port is an idle
@@ -137,17 +137,19 @@ x-webstation: &webstation
   restart: unless-stopped
   shm_size: "1gb"
   # Memory cap so one runaway game can't starve the other two sessions or
-  # Jellyfin (jf has 24 GiB since 2026-11-29; instance 3 overrides this to 10g
-  # for Switch, so the caps add up to 20g). A real xemu or Azahar session peaked at 1.86 GiB,
+  # Jellyfin (jf has 32 GiB since 2026-11-29: 16 -> 24 that morning, 24 -> 32 that
+  # evening, from GamingHub's halved cap; instance 3 overrides this to 10g for Switch,
+  # so the caps add up to 26g). 8g since the 32 GiB step, for PS3 (RPCS3) and Xbox 360
+  # (Xenia: Halo 3 held 2.6 GiB at boot). A real xemu or Azahar session peaked at 1.86 GiB,
   # Selkies included, under the old 3g. Raised to 5g on 2026-11-28 for Wii U
   # (Cemu):
   # - MK8 at its title screen on jf 3 peaked at 2.80 GiB;
   # - BotW on the Forge holds 2.9 GiB of Cemu RSS, plus ~0.8 GiB for Selkies,
   #   labwc, Xwayland and pulseaudio.
-  # Three caps of 5g overcommit jf on purpose (MetaVersig's call). Cemu sessions
-  # on all three at once are the case to watch. CPU is bounded by each
-  # instance's own cpuset below (6 of jf's 12 vCPUs, overlapping) instead of a CFS quota.
-  mem_limit: 5g
+  # The caps overcommit jf on purpose (MetaVersig's call). Heavy sessions on all
+  # three at once are the case to watch. CPU is bounded by each instance's own
+  # cpuset below (8 of jf's 16 vCPUs, overlapping) instead of a CFS quota.
+  mem_limit: 8g
   # If jf as a whole runs out, the kernel should kill a game, not Jellyfin,
   # qBittorrent or dockerd. Each container's own cap still applies first.
   oom_score_adj: 500
@@ -157,7 +159,7 @@ x-webstation: &webstation
   # xemu plus part of Selkies and labwc (2026-10-12), which came back from disk at
   # the next launch. Peak use is ~1.9 GiB with what was in swap, under the cap.
   # Keep equal to mem_limit.
-  memswap_limit: 5g
+  memswap_limit: 8g
   logging:
     driver: json-file
     options:
@@ -168,16 +170,17 @@ services:
   webstation:
     <<: *webstation
     container_name: romm-webstation
-    # Each instance gets 6 of jf's 12 vCPUs, overlapping in a ring: 2 of its own
-    # plus 2 shared with each neighbour (1: 0-5, 2: 4-9, 3: 8-11,0-1), so no vCPU
-    # serves more than two instances. Since 2026-11-29, for PS3 (RPCS3 wants 6+
-    # threads); before that each had its own 4 (0-3, 4-7, 8-11).
+    # Each instance gets 8 of jf's 16 vCPUs, overlapping: 1: 0-7, 2: 4-11, 3: 8-15.
+    # 1 and 3 share none, 2 shares 4 with each, so no vCPU serves more than two
+    # instances. Since the 2026-11-29 evening step (jf 12 -> 16 vCPUs, from the two
+    # studio cells' 6 -> 4); that morning it was 6 of 12 in a ring (0-5, 4-9,
+    # 8-11,0-1) for PS3 (RPCS3 wants 6+ threads), and before that 4 each.
     # Why pin at all: unconfined, jf's kernel moved xemu's emulated-CPU thread
     # across all 12 vCPUs ~150 times/s (cold caches every hop); held to 4 it moved
     # ~44 times/s and got 98% of a vCPU instead of 90% (Halo, measured 2026-10-12).
-    # Jellyfin and arr still use all 12. jf is VM 108 on rogue (16 host threads,
-    # no host affinity) since 2026-10-24.
-    cpuset: "0-5"
+    # Jellyfin and arr still use all 16. jf is VM 108 on rogue (16 host threads,
+    # no host affinity, cpuunits 200) since 2026-10-24.
+    cpuset: "0-7"
     environment:
       <<: [*webstation-env, *webrtc-env]
       SUBFOLDER: /streaming/
@@ -199,7 +202,7 @@ services:
   webstation-2:
     <<: *webstation
     container_name: romm-webstation-2
-    cpuset: "4-9"
+    cpuset: "4-11"
     environment:
       <<: [*webstation-env, *webrtc-env]
       SUBFOLDER: /streaming-2/
@@ -219,13 +222,14 @@ services:
   webstation-3:
     <<: *webstation
     container_name: romm-webstation-3
-    cpuset: "8-11,0-1"
+    cpuset: "8-15"
     # Instance 3 is jf's Switch (Eden) station since 2026-11-29: RomM's switch pool is
     # the Forge, then this one, so two Switch sessions can run at once. Eden needs more
     # than the 5g above: Tears of the Kingdom reached 7.65 GiB on the Forge 15 minutes in
     # (6.35 GiB unreclaimable: Eden's own 3.2 plus 3.2 of guest RAM in shmem) and peaked
     # at 5.24 GiB here by its intro. Keys and firmware sit in this instance's /config.
-    # jf VM 108 went 16 -> 24 GiB for it (by hand on rogue, like the 16 GiB step).
+    # jf VM 108 went 16 -> 24 GiB for it (by hand on rogue, like the 16 GiB step), then
+    # 24 -> 32 GiB and 12 -> 16 vCPUs the same evening.
     mem_limit: 10g
     memswap_limit: 10g
     environment:
