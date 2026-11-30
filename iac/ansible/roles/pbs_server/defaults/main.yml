@@ -25,4 +25,5 @@ pbs_server_datastore: {}
 #       # Groups to leave out, as PBS group filters (e.g. "group:vm/104").
 #       exclude: []
 #       rate_in: "20MiB"
+#       # 0 = root namespace only (default). Never more: `storm` is a personal namespace.
 pbs_server_sync_jobs: []

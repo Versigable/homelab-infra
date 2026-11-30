@@ -126,7 +126,9 @@
       changed_when: false
 
     # Pull only: the main PBS has no credential for this one, so it can't delete anything here.
-    # remove-vanished stays false, so a backup pruned (or deleted) on the main PBS stays here
+    # max-depth 0: the root namespace only. The main PBS also holds storm's namespace, which is
+# personal and must never reach the lab; the token can't read it anyway.
+# remove-vanished stays false, so a backup pruned (or deleted) on the main PBS stays here
     # until this datastore's own prune job removes it.
     - name: Sync job {{ item.id }}
       ansible.builtin.command:
@@ -135,7 +137,7 @@
              + ([] if exists else ['--store', pbs_server_datastore.name])
              + ['--remote', item.remote, '--remote-store', item.remote_store,
                 '--schedule', item.schedule, '--remove-vanished', 'false',
-                '--rate-in', item.rate_in]
+                '--rate-in', item.rate_in, '--max-depth', item.max_depth | default(0) | string]
              + (filters | map('regex_replace', '^', '--group-filter=') | list) }}
       vars:
         filters: "{{ item.exclude | map('regex_replace', '^', 'exclude:') | list }}"
@@ -149,5 +151,6 @@
         or current.schedule | default('') != item.schedule
         or current['remote-store'] | default('') != item.remote_store
         or current['rate-in'] | default('') != item.rate_in
+        or current['max-depth'] | default(-1) | int != item.max_depth | default(0) | int
         or (current['group-filter'] | default([]) | sort) != (filters | sort)
       changed_when: true
