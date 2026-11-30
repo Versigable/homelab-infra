@@ -21,8 +21,10 @@ MIN_WORDS = 12          # under this, nothing worth a note was said
 WAIT_HOURS = 3          # how long a session is waited on for its transcript (the Forge's cap is 2 h)
 MAX_SAID = 400_000      # characters of what was said kept in the desk's text (some eight hours of talk)
 MAX_LINE = 1200         # Claude's Read cuts very long lines
-# What a speech model writes for a stretch with no speech in it: [BLANK_AUDIO], (wind blowing), *sighs*
-NOT_SPEECH = re.compile(r"\[[^\]]*\]|\([^)]*\)|\*[^*]*\*")
+# What a speech model writes for a stretch with no speech in it: [BLANK_AUDIO], (wind blowing), *sighs*,
+# and its mark for a new speaker: >>
+NOT_SPEECH = re.compile(r"\[[^\]]*\]|\([^)]*\)|\*[^*]*\*|>>+")
+MAX_STAGE = 30          # Stage assets named in the desk's text
 
 
 def spoken(text):
@@ -80,6 +82,30 @@ def what_played(p):
     return out
 
 
+def stage_assets(p):
+    """The build's Stage assets as (id, name), from the hub's row for the session: what a player
+    finds on the Stage and not in the game's scenes."""
+    out = []
+    for a in ((p.get("session") or {}).get("stage") or [])[:MAX_STAGE]:
+        if isinstance(a, dict) and isinstance(a.get("id"), str) and isinstance(a.get("name"), str):
+            out.append((re.sub(r"[^a-z0-9._-]", "", a["id"])[:64], re.sub(r"[\x00-\x1f`]", " ", a["name"]).strip()[:80]))
+    return [(i, n) for i, n in out if i]
+
+
+def stage_line(p):
+    """Where the build's Stage assets are, for a desk that would otherwise look for them in the game."""
+    assets = stage_assets(p)
+    if not assets:
+        return None
+    names = ", ".join(f"{n or i} (`{i}`)" for i, n in assets)
+    o = p.get("open") or "game"
+    where = ("This session started on the Stage." if o == "stage" or o.startswith("stage:") else
+             "This session started in the game, so they're on screen only if the player went to the Stage, from "
+             "the game's F1 studio menu (the timeline's `stage-open` lines say when).")
+    return (f"- The build's Stage holds: {names}. The Stage shows them; the game's scenes may not have them. {where} "
+            "If the player looked for one in the game and didn't find it, say where it is rather than calling it missing.")
+
+
 def seconds_of(clock):
     try:
         return int(watch.parse_time(clock))
@@ -97,6 +123,9 @@ def render(p, text):
              f"(session `{s['id']}`, ended: {text.get('ended') or 'not recorded'}).",
              f"- What was played: {what_played(p)}, build `{s['revision']}`"
              + (f", built by {p['cell']}" if p.get("cell") else "") + "."]
+    stage = stage_line(p)
+    if stage:
+        lines.append(stage)
     if p.get("page"):
         lines.append(f"- The session's page, with the recording: {p['page']} (a moment: add `?t=<seconds>`).")
     if text.get("recording"):
@@ -133,7 +162,7 @@ def render(p, text):
         lines += ["", "## The game's timeline", "", "What the build said happened, on the recording's clock.", ""]
         for ev in text["timeline"][:watch.MAX_MOMENTS]:
             when = ev.get("at") or f"{ev.get('in')} into the run"
-            rest = " ".join(f"{k}={v}" for k, v in ev.items() if k not in ("at", "in", "kind"))
+            rest = " ".join(f"{k}={v}" for k, v in (ev.get("fields") or {}).items())
             lines.append(f"[{when}] {ev.get('kind')}" + (f"  {rest}" if rest else ""))
     else:
         lines += ["", "## The game's timeline", "", "This build wrote none."]

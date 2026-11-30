@@ -81,14 +81,15 @@ def log_moments(raw, start):
 
 def timeline_events(raw, start, seconds):
     """The kit's timeline with each event's time on the recording ("at"), or how far into the
-    player's run it was ("in") when it can't be placed."""
+    player's run it was ("in") when it can't be placed. What the game wrote with the event is
+    under "fields", so a field of its own named `at` or `in` never stands in for the time."""
     tl = hubmod.read_timeline(raw)
     shift = tl["wall"] - start if tl["wall"] and start else None
     out = []
     for ev in tl["events"]:
         at = ev["t"] + shift if shift is not None else None
         row = {"at": clock(at)} if at is not None and 0 <= at <= (seconds or 0) else {"in": clock(ev["t"])}
-        out.append({**row, "kind": ev["kind"], **ev["fields"]})
+        out.append({**row, "kind": ev["kind"], **({"fields": ev["fields"]} if ev["fields"] else {})})
     return out
 
 
