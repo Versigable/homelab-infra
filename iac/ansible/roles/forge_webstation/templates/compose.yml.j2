@@ -61,7 +61,8 @@ services:
       # Newer Xenia Edge than the image's (role defaults: forge_webstation_xenia_build).
       XENIA_BIN: /config/xenia-edge-{{ forge_webstation_xenia_build }}/squashfs-root/AppRun
 {% endif %}
-      # Eden is a sharun AppImage since ls52 and otherwise ignores the host's NVIDIA Vulkan ICD
+      # Eden is a sharun AppImage since ls52 and otherwise ignores the host's Vulkan ICDs. This
+      # alone gets it llvmpipe; cont-init 52-eden-nvidia-vulkan points it at the NVIDIA ICD
       # (see jf's compose file).
       SHARUN_ALLOW_SYS_VKICD: "1"
       # RPCS3 Save & Exit. The broker presses ctrl+alt+1 by default, which RPCS3 0.0.43 binds to

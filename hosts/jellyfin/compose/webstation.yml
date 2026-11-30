@@ -72,10 +72,12 @@ x-webstation-env: &webstation-env
   # signed-in Xenia profile, which live in /config too).
   XENIA_BIN: /config/xenia-edge-20261127.1/squashfs-root/AppRun
   # Eden (Switch) is a sharun AppImage since ls52: it bundles Mesa's Vulkan drivers
-  # and, on x86_64, ignores the host's ICDs, so it never sees the NVIDIA driver
-  # (VK_ERROR_INITIALIZATION_FAILED, "An error occurred initializing the video core").
-  # This lets it use /etc/vulkan/icd.d/nvidia_icd.json (tested 2026-11-29: Captain
-  # Toad boots). Only sharun AppImages read it.
+  # and, on x86_64, ignores the host's ICDs (VK_ERROR_INITIALIZATION_FAILED, "An error
+  # occurred initializing the video core"). This lets it read the system's
+  # /usr/share/vulkan/icd.d, which only holds Mesa's, so on its own it got llvmpipe
+  # (CPU rendering; Captain Toad's title screen still came up on 2026-11-29). The NVIDIA
+  # ICD is in /etc/vulkan/icd.d: custom-cont-init.d/52-eden-nvidia-vulkan points Eden at
+  # it. Keep both. Only sharun AppImages read this.
   SHARUN_ALLOW_SYS_VKICD: "1"
   # Keep WebRTC settings (SELKIES_RTC_CONFIG_JSON, SELKIES_TURN_*, SELKIES_STUN_*,
   # SELKIES_WEBRTC_PUBLIC_IP) out of this block; they go in webrtc-env below. The

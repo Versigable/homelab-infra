@@ -1,0 +1,54 @@
+#!/usr/bin/with-contenv bash
+# Runs as root on every container start (LinuxServer custom-cont-init.d), before the
+# broker starts. Makes Eden (Switch) render on the NVIDIA GPU instead of llvmpipe.
+#
+# Why: Eden is a sharun AppImage since image ls52, with its own Vulkan loader. That
+# loader never looks in /etc/vulkan/icd.d, which is where the NVIDIA container toolkit
+# puts nvidia_icd.json. With SHARUN_ALLOW_SYS_VKICD=1 (compose) it does read the
+# system's /usr/share/vulkan/icd.d, but that only holds Mesa's drivers, so Eden picked
+# llvmpipe: Mesa's software renderer, on the CPU. Every Eden session on all four
+# stations ran that way from the ls52 update (2026-11-30, about 00:20 UTC) until this
+# fix: Eden's log said "GPU vendor 8 (llvmpipe)", the CPU sat at 100% with the GPU at
+# 5%, and Tears of the Kingdom hung on its loading screen. A title screen still
+# appears, which is why the ls52 boot tests passed.
+#
+# Fix: /usr/local/games/eden, a wrapper that sets VK_DRIVER_FILES to the NVIDIA ICD and
+# then runs the image's own /usr/bin/eden. /usr/local/games comes before /usr/bin on
+# the broker's PATH, and the broker launches plain "eden". Tested 2026-11-30 on the
+# Forge and jf 3: Eden's log then reads "GPU vendor 8 (Nvidia)", "Driver: NVIDIA".
+# VK_ICD_FILENAMES (the older name) did not work; keep SHARUN_ALLOW_SYS_VKICD=1 too.
+#
+# The wrapper sits in the container layer, so this writes it again at every start.
+# Remove this when Eden's AppImage finds the NVIDIA driver by itself (check Eden's log
+# for "GPU vendor" with the wrapper moved aside). If the image has no /usr/bin/eden,
+# or no NVIDIA ICD, this does nothing.
+
+TAG="[eden-nvidia-vulkan]"
+WRAPPER=/usr/local/games/eden
+
+if [[ ! -x /usr/bin/eden ]]; then
+  echo "$TAG no /usr/bin/eden in this image; nothing to do"
+  exit 0
+fi
+if [[ ! -f /etc/vulkan/icd.d/nvidia_icd.json && ! -f /usr/share/vulkan/icd.d/nvidia_icd.json ]]; then
+  echo "$TAG no NVIDIA Vulkan ICD in this container; Eden left as it is"
+  exit 0
+fi
+
+mkdir -p "${WRAPPER%/*}"
+tmp=$(mktemp "${WRAPPER}.XXXXXX")
+cat >"$tmp" <<'WRAP'
+#!/bin/sh
+# homelab-infra 52-eden-nvidia-vulkan: Eden's bundled Vulkan loader (sharun AppImage) never looks in
+# /etc/vulkan/icd.d, where the NVIDIA container toolkit puts the NVIDIA ICD, so Eden ran on llvmpipe
+# (CPU at 100%, GPU idle). Point the loader at that file, then run the image's own launcher.
+if [ -z "${VK_DRIVER_FILES:-}" ]; then
+  for f in /etc/vulkan/icd.d/nvidia_icd.json /usr/share/vulkan/icd.d/nvidia_icd.json; do
+    if [ -f "$f" ]; then VK_DRIVER_FILES=$f; export VK_DRIVER_FILES; break; fi
+  done
+fi
+exec /usr/bin/eden "$@"
+WRAP
+chmod 0755 "$tmp"
+mv -f "$tmp" "$WRAPPER"
+echo "$TAG $WRAPPER installed: Eden renders on the NVIDIA GPU"
