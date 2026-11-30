@@ -165,7 +165,9 @@ module "studio_hub" {
 # MetaVersig's cell: his agents (his own Claude and ChatGPT sign-ins), his games and his Unity
 # editor (design: engine-and-agent-runtime §2). Ballooned 4-12 GiB: an idle cell gives RAM
 # back to rogue. Low CPU weight, so jf's streams and GamingHub win contention. x86-64-v3
-# because Claude Code needs AVX2.
+# because Claude Code needs AVX2. 4 vCPUs since 2026-11-29 (was 6; MetaVersig gave two from
+# each cell to jf, which went 12 -> 16): the busiest month peaked at ~3.5 cores, so Unity
+# builds only slow at their peak.
 #
 # Fixed machine identity: the MAC and the SMBIOS UUID below. systemd derives the machine-id
 # from the SMBIOS UUID at boot, so it is fixed too (role studio_cell checks). Unity licences
@@ -178,7 +180,7 @@ module "cell_metaversig" {
   vmid          = 160
   template_vmid = var.vm_template_vmids["rogue"]
   description   = "Studio cell of MetaVersig: agents, games, Unity. Fixed identity; never clone. Vault: 1-Projects/game-studio-platform/design/engine-and-agent-runtime."
-  cores         = 6
+  cores         = 4
   cpu_type      = "x86-64-v3"
   cpu_units     = 50
   memory        = 12288
@@ -207,7 +209,7 @@ module "cell_kannis" {
   vmid          = 161
   template_vmid = var.vm_template_vmids["rogue"]
   description   = "Studio cell of Kannis: agents, games, Unity. Fixed identity; never clone. Vault: 1-Projects/game-studio-platform/design/people-and-membership."
-  cores         = 6
+  cores         = 4
   cpu_type      = "x86-64-v3"
   cpu_units     = 50
   memory        = 12288
