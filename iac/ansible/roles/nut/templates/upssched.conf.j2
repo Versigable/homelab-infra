@@ -1,0 +1,10 @@
+# Managed by homelab-infra iac/ansible (role nut).
+# Shut everything down after nut_onbatt_shutdown s on battery, unless mains comes back first.
+# upssched runs as nut, which can't signal the root upsmon, so the timer only drops a flag;
+# nut-early-shutdown.path (root) turns it into `upsmon -c fsd`.
+CMDSCRIPT /usr/local/sbin/nut-upssched-cmd
+PIPEFN /run/nut/upssched.pipe
+LOCKFN /run/nut/upssched.lock
+
+AT ONBATT * START-TIMER onbatt-shutdown {{ nut_onbatt_shutdown }}
+AT ONLINE * CANCEL-TIMER onbatt-shutdown

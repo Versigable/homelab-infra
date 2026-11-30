@@ -1,0 +1,9 @@
+# Managed by homelab-infra iac/ansible (role nut).
+[Unit]
+Description=NUT early shutdown flag (on battery too long)
+
+[Path]
+PathExists=/run/nut/early-shutdown
+
+[Install]
+WantedBy=multi-user.target

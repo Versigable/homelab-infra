@@ -12,8 +12,11 @@ nut_ups_name: closet
 nut_ups_vendorid: "0764"
 nut_ups_productid: "0601"
 nut_ups_desc: "CyberPower PFC Sinewave 1500VA (server closet)"
-# Shut down at whichever comes first. Our own thresholds (ignorelb) instead of the UPS's
-# low-battery flag, which CyberPower raises with too little time left for phoenix's guests.
+# Shut everything down after this long on battery (upssched timer on the server), cancelled
+# if mains returns first.
+nut_onbatt_shutdown: 300
+# Or earlier, at whichever of these comes first. Our own thresholds (ignorelb) instead of the
+# UPS's low-battery flag, which CyberPower raises with too little time left for phoenix's guests.
 nut_battery_charge_low: 50
 nut_battery_runtime_low: 600
 # After the server halts, the UPS cuts its outlets after offdelay s and turns them back on

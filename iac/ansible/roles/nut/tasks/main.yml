@@ -28,6 +28,14 @@
     update_cache: true
     cache_valid_time: 3600
 
+# The package's udev rule (USB device to group nut) only applies on plug-in, and the cable is
+# in before the package is, so re-run it for the UPS; otherwise the driver gets "insufficient
+# permissions" and never starts.
+- name: Apply NUT's udev rule to the UPS
+  ansible.builtin.command: "udevadm trigger --subsystem-match=usb --attr-match=idVendor={{ nut_ups_vendorid }} --action=add --settle"
+  changed_when: false
+  when: nut_role == 'server'
+
 - name: NUT config
   ansible.builtin.template:
     src: "{{ item.src }}"
@@ -44,7 +52,31 @@
       - {src: ups.conf.j2, mode: "0640"}
       - {src: upsd.conf.j2, mode: "0640"}
       - {src: upsd.users.j2, mode: "0640"}
+      - {src: upssched.conf.j2, mode: "0640"}
   notify: Restart NUT
+
+- name: On-battery timer script
+  ansible.builtin.copy:
+    src: nut-upssched-cmd
+    dest: /usr/local/sbin/nut-upssched-cmd
+    mode: "0755"
+  when: nut_role == 'server'
+
+- name: Early shutdown units
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: "0644"
+  loop: [nut-early-shutdown.path, nut-early-shutdown.service]
+  when: nut_role == 'server'
+
+- name: Early shutdown watch
+  ansible.builtin.systemd_service:
+    name: nut-early-shutdown.path
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: nut_role == 'server'
 
 - name: NUT services
   ansible.builtin.systemd_service:
