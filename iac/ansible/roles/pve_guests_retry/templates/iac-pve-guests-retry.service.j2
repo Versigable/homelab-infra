@@ -1,0 +1,11 @@
+# Managed by homelab-infra iac/ansible (role pve_guests_retry).
+[Unit]
+Description=Second pass of guest autostart (after stable quorum)
+After=pve-guests.service pve-cluster.service corosync.service
+ConditionPathExists=/etc/pve/local
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/iac-pve-guests-retry
+# The quorum wait plus every guest's startup delay.
+TimeoutStartSec={{ (pve_guests_retry_wait_seconds | int) + 1800 }}

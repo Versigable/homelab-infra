@@ -1,0 +1,8 @@
+# Second pass of guest autostart after boot. See tasks/main.yml for why.
+pve_guests_retry_enabled: true
+# How long after boot the second pass runs.
+pve_guests_retry_after: 10min
+# Quorum must hold this many seconds without a break before the second pass starts guests.
+pve_guests_retry_stable_seconds: 60
+# Give up (start nothing) if quorum isn't stable within this many seconds.
+pve_guests_retry_wait_seconds: 1200

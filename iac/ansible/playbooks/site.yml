@@ -6,6 +6,7 @@
   become: true
   roles:
     - pve_node_tuning
+    - pve_guests_retry
     - pve_lxc_rootonly
     - pve_vm_rootonly
 

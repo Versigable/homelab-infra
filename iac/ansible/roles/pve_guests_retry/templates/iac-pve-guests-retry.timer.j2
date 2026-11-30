@@ -1,0 +1,10 @@
+# Managed by homelab-infra iac/ansible (role pve_guests_retry).
+[Unit]
+Description=Second pass of guest autostart, {{ pve_guests_retry_after }} after boot
+
+[Timer]
+OnBootSec={{ pve_guests_retry_after }}
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target
