@@ -106,6 +106,21 @@
         quiet: true
       when: forge_webstation_xenia_build | length > 0
 
+    - name: The Azahar build
+      ansible.builtin.stat:
+        path: "{{ forge_webstation_root }}/config/azahar-{{ forge_webstation_azahar_build }}/squashfs-root/AppRun"
+      register: forge_webstation_azahar
+      when: forge_webstation_azahar_build | length > 0
+
+    - name: The Azahar build is in place
+      ansible.builtin.assert:
+        that: forge_webstation_azahar.stat.exists
+        fail_msg: >-
+          Missing {{ forge_webstation_root }}/config/azahar-{{ forge_webstation_azahar_build }}/squashfs-root/AppRun.
+          Download and extract that build first (role defaults: forge_webstation_azahar_build).
+        quiet: true
+      when: forge_webstation_azahar_build | length > 0
+
     - name: Compose file
       ansible.builtin.template:
         src: compose.yml.j2

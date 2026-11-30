@@ -6,4 +6,11 @@
 # already does for its other Qt emulators (Dolphin, RPCS3).
 QT_QPA_PLATFORM=xcb
 export QT_QPA_PLATFORM
+# AZAHAR_APPRUN names a newer Azahar than the image's (an extracted AppImage in
+# /config, like XENIA_BIN). If it's unset or missing, the image's build runs, so a
+# station without the extracted copy still boots 3DS games.
+if [ -n "${AZAHAR_APPRUN:-}" ] && [ -x "$AZAHAR_APPRUN" ]; then
+  exec "$AZAHAR_APPRUN" "$@"
+fi
+[ -n "${AZAHAR_APPRUN:-}" ] && echo "azahar-xcb: $AZAHAR_APPRUN missing, running the image's Azahar" >&2
 exec /opt/azahar/AppRun "$@"

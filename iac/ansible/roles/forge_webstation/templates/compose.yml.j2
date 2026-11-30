@@ -53,6 +53,10 @@ services:
       SELKIES_FRAMERATE: "60-60"
       PCSX2_PATCHES_FETCH: "false"
       AZAHAR_BIN: /opt/webstation-bin/azahar-xcb
+{% if forge_webstation_azahar_build %}
+      # Newer Azahar than the image's (role defaults: forge_webstation_azahar_build).
+      AZAHAR_APPRUN: /config/azahar-{{ forge_webstation_azahar_build }}/squashfs-root/AppRun
+{% endif %}
 {% if forge_webstation_xenia_build %}
       # Newer Xenia Edge than the image's (role defaults: forge_webstation_xenia_build).
       XENIA_BIN: /config/xenia-edge-{{ forge_webstation_xenia_build }}/squashfs-root/AppRun
