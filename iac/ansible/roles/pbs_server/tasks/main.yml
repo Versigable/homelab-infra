@@ -126,8 +126,9 @@
       changed_when: false
 
     # Pull only: the main PBS has no credential for this one, so it can't delete anything here.
-    # max-depth 0: the root namespace only. The main PBS also holds storm's namespace, which is
-# personal and must never reach the lab; the token can't read it anyway.
+    # max-depth 1 also pulls the main PBS's namespaces (storm's, 2026-11-30); the token reads only
+# the namespaces it is granted. storm's backups are encrypted on storm, so only ciphertext and
+# names/sizes/times arrive here.
 # remove-vanished stays false, so a backup pruned (or deleted) on the main PBS stays here
     # until this datastore's own prune job removes it.
     - name: Sync job {{ item.id }}

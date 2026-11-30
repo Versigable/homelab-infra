@@ -12,3 +12,4 @@
 #   pbs_server_datastore: {name: offsite, path: /mnt/datastore/offsite, ...}  (see role defaults)
 #   pbs_server_sync_jobs: pull from remote xmansion, leaving out wolverine's own guests
 #     (vm/104, vm/300, ct/301-306): their backups already live offsite in Colorado.
+#     max_depth 1, so storm's (encrypted) namespace comes too (Firekube, 2026-11-30).
