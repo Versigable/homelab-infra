@@ -1,0 +1,9 @@
+# The closet UPS (playbooks/ups.yml). PBS has the USB cable; host addresses come from
+# nodes.yml and agent-hosts.yml.
+nut_server:
+  hosts:
+    pbs:
+nut_clients:
+  hosts:
+    phoenix:
+    rogue:

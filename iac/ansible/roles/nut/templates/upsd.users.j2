@@ -1,0 +1,11 @@
+# Managed by homelab-infra iac/ansible (role nut).
+[upsmon-primary]
+  password = {{ nut_primary_password }}
+  upsmon primary
+
+[upsmon-secondary]
+  password = {{ nut_secondary_password }}
+  upsmon secondary
+
+[{{ nut_readonly_user }}]
+  password = {{ nut_readonly_password }}

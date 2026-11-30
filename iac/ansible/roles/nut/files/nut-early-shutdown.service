@@ -1,0 +1,9 @@
+# Managed by homelab-infra iac/ansible (role nut).
+# Sets FSD on the UPS: the clients shut down, then this host (upsmon primary) does.
+[Unit]
+Description=NUT early shutdown (on battery too long)
+
+[Service]
+Type=oneshot
+ExecStart=/bin/rm -f /run/nut/early-shutdown
+ExecStart=/usr/sbin/upsmon -c fsd

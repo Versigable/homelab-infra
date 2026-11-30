@@ -1,0 +1,39 @@
+# NUT for the closet UPS (CyberPower PFC Sinewave 1500VA). The UPS's USB cable goes into the
+# server host (PBS); it runs the driver and upsd, decides when to shut down and goes down last.
+# Clients (phoenix, rogue, and storm by hand; storm isn't in this repo) shut down when it says so.
+# Run by hand from a control node: playbooks/ups.yml. Not part of site.yml.
+
+# "server" on the host with the USB cable, "client" everywhere else.
+nut_role: client
+nut_server_host: 10.0.4.1
+nut_ups_name: closet
+
+# The driver section (server only). CyberPower's USB IDs; usbhid-ups covers the PFC models.
+nut_ups_vendorid: "0764"
+nut_ups_productid: "0601"
+nut_ups_desc: "CyberPower PFC Sinewave 1500VA (server closet)"
+# Shut everything down after this long on battery (upssched timer on the server), cancelled
+# if mains returns first.
+nut_onbatt_shutdown: 300
+# Or earlier, at whichever of these comes first. Our own thresholds (ignorelb) instead of the
+# UPS's low-battery flag, which CyberPower raises with too little time left for phoenix's guests.
+nut_battery_charge_low: 50
+nut_battery_runtime_low: 600
+# After the server halts, the UPS cuts its outlets after offdelay s and turns them back on
+# ondelay s after mains returns, so every machine reboots (BIOS: power on after AC loss).
+# Check the values the UPS accepted with `upsc closet ups.delay.shutdown` once it's in.
+nut_ups_offdelay: 300
+nut_ups_ondelay: 360
+# The server waits this long before halting itself, so the clients finish their own
+# shutdowns while the UPS still has a host watching it.
+nut_server_shutdown_wait: 120
+
+# upsd accounts. From the control node's environment:
+#   labsecret run -e NUT_PRIMARY_PASSWORD="[app] NUT · upsmon-primary" \
+#     -e NUT_SECONDARY_PASSWORD="[app] NUT · upsmon-secondary" \
+#     -e NUT_READONLY_PASSWORD="[app] NUT · homeassistant" -- iac.sh play ups.yml
+# The read-only account has no rights beyond logging in (Home Assistant's NUT integration).
+nut_primary_password: "{{ lookup('ansible.builtin.env', 'NUT_PRIMARY_PASSWORD') }}"
+nut_secondary_password: "{{ lookup('ansible.builtin.env', 'NUT_SECONDARY_PASSWORD') }}"
+nut_readonly_user: homeassistant
+nut_readonly_password: "{{ lookup('ansible.builtin.env', 'NUT_READONLY_PASSWORD') }}"

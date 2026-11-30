@@ -1,0 +1,18 @@
+# NUT for the closet UPS (role nut). Run by hand from a control node once the UPS's USB cable
+# is in the PBS box, under labsecret run (see roles/nut/defaults/main.yml):
+#   iac.sh play ups.yml
+# Not part of site.yml: CI runners can't reach PBS. storm (Firekube's router + Home Assistant)
+# isn't in this repo; it gets the same client config by hand.
+- name: UPS server (USB cable, driver, upsd; shuts down last)
+  hosts: nut_server
+  become: true
+  roles:
+    - role: nut
+      nut_role: server
+
+- name: UPS clients (shut down when the server says so)
+  hosts: nut_clients
+  become: true
+  roles:
+    - role: nut
+      nut_role: client

@@ -1,0 +1,27 @@
+# Managed by homelab-infra iac/ansible (role nut).
+{% if nut_role == 'server' %}
+MONITOR {{ nut_ups_name }}@localhost 1 upsmon-primary {{ nut_primary_password }} primary
+SHUTDOWNCMD "/bin/sh -c 'sleep {{ nut_server_shutdown_wait }}; /sbin/shutdown -h +0'"
+{% else %}
+MONITOR {{ nut_ups_name }}@{{ nut_server_host }} 1 upsmon-secondary {{ nut_secondary_password }} secondary
+SHUTDOWNCMD "/sbin/shutdown -h +0"
+{% endif %}
+MINSUPPLIES 1
+POWERDOWNFLAG /etc/killpower
+FINALDELAY 5
+HOSTSYNC 15
+DEADTIME 25
+{% if nut_role == 'server' %}
+# The on-battery timer (upssched.conf).
+NOTIFYCMD /usr/sbin/upssched
+NOTIFYFLAG ONBATT SYSLOG+WALL+EXEC
+NOTIFYFLAG ONLINE SYSLOG+WALL+EXEC
+{% else %}
+NOTIFYFLAG ONBATT SYSLOG+WALL
+NOTIFYFLAG ONLINE SYSLOG+WALL
+{% endif %}
+NOTIFYFLAG LOWBATT SYSLOG+WALL
+NOTIFYFLAG FSD SYSLOG+WALL
+NOTIFYFLAG COMMBAD SYSLOG
+NOTIFYFLAG COMMOK SYSLOG
+NOTIFYFLAG NOCOMM SYSLOG

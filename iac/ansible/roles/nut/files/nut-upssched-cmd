@@ -1,0 +1,11 @@
+#!/bin/sh
+# Managed by homelab-infra iac/ansible (role nut). Called by upssched (as nut) when a timer fires.
+case "$1" in
+  onbatt-shutdown)
+    logger -t upssched "On battery too long: shutting everything down"
+    touch /run/nut/early-shutdown
+    ;;
+  *)
+    logger -t upssched "Unknown timer: $1"
+    ;;
+esac
