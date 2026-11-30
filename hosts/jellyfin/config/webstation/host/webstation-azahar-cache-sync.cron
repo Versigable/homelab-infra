@@ -1,0 +1,5 @@
+# homelab-infra hosts/jellyfin/config/webstation/host/ (installed by scripts/deploy-webstation.sh):
+# share Azahar (3DS) shader caches between the three jf webstations, hourly. Output: journalctl -t webstation-azahar-cache-sync
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+17 * * * * root /usr/local/sbin/webstation-azahar-cache-sync 2>&1 | logger -t webstation-azahar-cache-sync

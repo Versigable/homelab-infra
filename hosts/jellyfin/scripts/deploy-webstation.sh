@@ -70,24 +70,35 @@ sudo /usr/bin/install -m 0644 -o root -g root "$SRC_COMPOSE" "${LIVE_COMPOSE_DIR
 )
 
 # LinuxServer runs custom-cont-init.d and custom-services.d only if root owns them
-# and nobody else can write them; bin/ holds launch wrappers the broker execs. They are read at container start, so a change
-# here needs a restart even when the compose file is unchanged.
+# and nobody else can write them. Those and seed/ are read at container start, so a
+# change there needs a restart even when the compose file is unchanged. bin/ holds
+# launch wrappers the broker execs at every launch (azahar-xcb) and a helper the
+# webrtc-ip watch service runs every 5 minutes, so a change there takes effect without
+# one; restarting would cut off anyone playing (merging !328 restarted all three).
 RESTART=0
-sync_file() { # sync_file <src> <dest> <mode>
+sync_file() { # sync_file <src> <dest> <mode> [norestart]
   if ! cmp -s "$1" "$2" 2>/dev/null; then
     sudo /usr/bin/install -m "$3" -o root -g root "$1" "$2"
     log_info "updated $2"
-    RESTART=1
+    [[ "${4:-}" == norestart ]] || RESTART=1
   fi
 }
 for d in custom-cont-init.d custom-services.d seed bin; do
   sudo /usr/bin/install -d -m 0755 -o root -g root "${STACK_DIR}/${d}"
   mode=0755
   [[ "$d" == seed ]] && mode=0644
+  flag=""
+  [[ "$d" == bin ]] && flag=norestart
   for f in "${SRC_FILES}/${d}"/*; do
-    [[ -f "$f" ]] && sync_file "$f" "${STACK_DIR}/${d}/${f##*/}" "$mode"
+    [[ -f "$f" ]] && sync_file "$f" "${STACK_DIR}/${d}/${f##*/}" "$mode" $flag
   done
 done
+
+# Host-side helpers (not mounted into the containers): the hourly Azahar shader-cache
+# sync between the three instances, run by root's cron (cron reads /etc/cron.d by
+# itself, so this needs only the install rights the runner already has).
+sync_file "${SRC_FILES}/host/webstation-azahar-cache-sync" /usr/local/sbin/webstation-azahar-cache-sync 0755 norestart
+sync_file "${SRC_FILES}/host/webstation-azahar-cache-sync.cron" /etc/cron.d/webstation-azahar-cache-sync 0644 norestart
 
 log_info "Deploying webstation stack (3 instances)..."
 (
