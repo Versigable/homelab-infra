@@ -1,0 +1,49 @@
+# promtool unit tests for the update-windows group in homelab.rules.yml.
+# Separate from homelab.rules.test.yml because these span weeks: an hourly
+# evaluation keeps them fast. Run from this directory, like the other file:
+#   docker run --rm -v "$PWD/..:/m:ro" -w /m/tests --entrypoint promtool prom/prometheus:v3.0.1 test rules update-windows.test.yml
+rule_files:
+  - ../config/prometheus/alerts/homelab.rules.yml
+evaluation_interval: 1h
+tests:
+  # Update windows: a security update waits 7 days on phoenix; rogue gets
+  # upgraded (count 0) on day 3, so the clock resets there.
+  - interval: 1h
+    input_series:
+      - series: 'apt_upgrades_pending{instance="phoenix", origin="Debian:trixie-security/stable-security", arch="amd64"}'
+        values: '5x200'
+      - series: 'apt_upgrades_pending{instance="rogue", origin="Debian:trixie-security/stable-security", arch="amd64"}'
+        values: '5x70 0 5x129'
+    alert_rule_test:
+      - eval_time: 6d
+        alertname: NodeSecurityUpdatesWaiting
+        exp_alerts: []
+      - eval_time: 7d1h
+        alertname: NodeSecurityUpdatesWaiting
+        exp_alerts:
+          - exp_labels: {instance: phoenix, severity: warning, service: updates}
+            exp_annotations:
+              summary: "Security updates waiting 7+ days: phoenix"
+              description: |-
+                phoenix has had security updates pending for a week.
+                Consider approving an early window (updates, then a reboot).
+
+  # Monthly: any update waiting 28 days; the wolverine note shows.
+  - interval: 1h
+    input_series:
+      - series: 'apt_upgrades_pending{instance="wolverine", origin="Debian:trixie/stable", arch="amd64"}'
+        values: '3x700'
+    alert_rule_test:
+      - eval_time: 27d
+        alertname: NodeUpdateWindowDue
+        exp_alerts: []
+      - eval_time: 28d1h
+        alertname: NodeUpdateWindowDue
+        exp_alerts:
+          - exp_labels: {instance: wolverine, severity: warning, service: updates}
+            exp_annotations:
+              summary: "Monthly update window due: wolverine"
+              description: |-
+                wolverine has had updates waiting for 28+ days. Approve
+                the next Tuesday 06:00 window (updates, then a reboot).
+                wolverine is MetaVersig's to update and reboot.

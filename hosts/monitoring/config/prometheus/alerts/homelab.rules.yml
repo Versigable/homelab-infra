@@ -335,3 +335,55 @@ groups:
           summary: "Low battery: {{ $labels.sensor }} at {{ $value | printf \"%.0f\" }}%"
           description: |-
             Replace the battery in the {{ $labels.sensor }} sensor soon.
+
+  # ============================================================
+  # Update windows (Discord, a reminder once a day)
+  #
+  # Proxmox nodes are not auto-patched: updates and the reboot happen in the
+  # monthly window, Tuesday 06:00 America/Denver, one node at a time, once a
+  # human approves. These say when that window is due. The counts come from
+  # prometheus-node-exporter-collectors' apt timer (apt_upgrades_pending,
+  # labelled by origin), which phoenix, rogue and wolverine run. An upgrade
+  # brings the count to 0, which resets the clock.
+  #
+  # NodeUpdateWindowDue: updates have waited 28 days (the monthly window).
+  # NodeSecurityUpdatesWaiting: security updates have waited 7 days, so
+  # approve an early window. apt can't say which patches need a reboot or how
+  # critical they are; read them on the node (`apt list --upgradable`).
+  # The count_over_time half needs the period on record, with 12 hourly
+  # points of slack (28d) or 6 (7d) for scrape gaps and reboots, so a node
+  # that only just started reporting doesn't fire on day one.
+  # wolverine's window is MetaVersig's: agents never reboot it.
+  # ============================================================
+  - name: update-windows
+    interval: 5m
+    rules:
+      - alert: NodeUpdateWindowDue
+        expr: |-
+          min_over_time(sum by (instance) (apt_upgrades_pending)[28d:1h]) > 0
+            and
+          count_over_time(sum by (instance) (apt_upgrades_pending)[28d:1h]) >= 660
+        labels:
+          severity: warning
+          service: updates
+        annotations:
+          summary: "Monthly update window due: {{ $labels.instance }}"
+          description: |-
+            {{ $labels.instance }} has had updates waiting for 28+ days. Approve
+            the next Tuesday 06:00 window (updates, then a reboot).{{ if eq $labels.instance "wolverine" }}
+            wolverine is MetaVersig's to update and reboot.{{ end }}
+
+      - alert: NodeSecurityUpdatesWaiting
+        expr: |-
+          min_over_time(sum by (instance) (apt_upgrades_pending{origin=~".*-security.*"})[7d:1h]) > 0
+            and
+          count_over_time(sum by (instance) (apt_upgrades_pending{origin=~".*-security.*"})[7d:1h]) >= 162
+        labels:
+          severity: warning
+          service: updates
+        annotations:
+          summary: "Security updates waiting 7+ days: {{ $labels.instance }}"
+          description: |-
+            {{ $labels.instance }} has had security updates pending for a week.
+            Consider approving an early window (updates, then a reboot).{{ if eq $labels.instance "wolverine" }}
+            wolverine is MetaVersig's to update and reboot.{{ end }}
