@@ -6,6 +6,20 @@
 # already does for its other Qt emulators (Dolphin, RPCS3).
 QT_QPA_PLATFORM=xcb
 export QT_QPA_PLATFORM
+# Fullscreen when the stream size is locked. The broker launches Azahar windowed
+# (-w) because "a fullscreen Azahar stops rendering the moment the display resizes
+# under it, and the display resizes whenever the player resizes their browser
+# window". With SELKIES_MANUAL_WIDTH set (all four stations: 1920x1080, the browser
+# scales it) the display never resizes, and windowed meant a small window with a
+# menu bar and status bar in the middle of the stream (MetaVersig, 2026-11-30).
+# Fullscreen fills the height and hides both bars; Dark Moon ran at 100% on jf 2.
+if [ -n "${SELKIES_MANUAL_WIDTH:-}" ]; then
+  for a in "$@"; do
+    shift
+    [ "$a" = "-w" ] && a=-f
+    set -- "$@" "$a"
+  done
+fi
 # AZAHAR_APPRUN names a newer Azahar than the image's (an extracted AppImage in
 # /config, like XENIA_BIN). If it's unset or missing, the image's build runs, so a
 # station without the extracted copy still boots 3DS games.
