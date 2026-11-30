@@ -41,4 +41,7 @@ pbs_server_sync_jobs:
       - group:ct/304
       - group:ct/305
       - group:ct/306
-    rate_in: "20MiB"
+    # ~500 Mbps. Traffic-control rules don't apply to sync jobs (PBS docs), so this cap is
+    # fixed; the job runs at 05:00, inside the 02:00-08:00 window where Firekube allows full
+    # speed, and a normal night's changes finish long before 08:00.
+    rate_in: "60MiB"
