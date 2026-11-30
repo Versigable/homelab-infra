@@ -11,6 +11,8 @@ the romm-broker shipped with `lscr.io/linuxserver/webstation:romm-version-v0.15.
 | `custom-cont-init.d/46-xemu-fresh-hdd` | `/custom-cont-init.d` | Runs as root at every start, before the broker. Builds `/config/xemu/xbox_hdd.pristine.raw` once from the blank seed image (8 GiB sparse, ~320 KB allocated) and patches the broker's `Xemu.launch()` so that every Xbox session starts from a sparse copy of it (instant). Without it, the broker cleared and rewrote the title's saves on the shared HDD image with libfatx, which failed mid-way on files the game itself wrote ("could not inject …", "N of M restored save file(s) did not reach …") and left 0-byte files that the next exit archived (Shenmue II, 2026-11-07). Injection into a fresh image wrote all 15 files of a Shenmue-shaped set, 0-byte and 7 MB included. Also isolation: nothing from earlier sessions or other titles stays on the image. Idempotent; if the seed or the broker's line is not as expected, it logs and the broker keeps its own behaviour. |
 | `custom-cont-init.d/47-selkies-webrtc-coop-slot` | `/custom-cont-init.d` | Runs as root at every start, before Selkies. Patches Selkies' WebRTC signaling server (2.0.0; the anchor still matches 2.2.1 in romm-v0.15.3-ls52, which logs "patched") (`webrtc_signaling_server.py`, in the container layer) so a co-op player joining no longer kicks the host off. In WebRTC mode the page claims player slot 1 when its URL has no `#playerN` (RomM's join link has none), and the server keeps one peer per slot, so the joiner evicted the host (black screen), the host's reload evicted the joiner, and so on ("Evicting peer ... holding slot 1 for reconnect", Forge and jf 1, 2026-11-26). Under the broker's session token it now ignores the page's claim: the engine already takes each player's gamepad slot from the token, which the host assigns in RomM's room panel. A reload still replaces its own old connection (controllers by Selkies' rule, viewers by the same token). Tested offline against the real class: the original reproduces the kick, the patch keeps host and joiners through joins, reloads and pad hand-offs. Idempotent; if a new image changes the code, it logs and leaves Selkies alone. |
 | `custom-cont-init.d/48-n64-core-check` | `/custom-cont-init.d` | Runs as root at every start; only logs. Reports whether the installed N64 core is the homelab build (`hosts/jellyfin/n64-core/`: libretro's mupen64plus-next plus five upstream GLideN64 fixes, among them Mario Kart 64's split-screen item box, minimap and lap/time HUD). The broker downloads libretro's nightly only when no core is installed and never replaces one, so a fresh `/config` would quietly get the unpatched core at its first N64 launch; this logs a WARNING then. Remove it with `hosts/jellyfin/n64-core/` once libretro carries the fixes. |
+| `custom-cont-init.d/49-retroarch-upscale` | `/custom-cont-init.d` | Runs as root at every start, before the broker. Adds three core options to the romm-broker's platform table (`retroarch_platforms.json`, in the container layer): Dreamcast and N64 render at 1440x1080, PS1 at 4x. The broker rewrites its core options file at every launch with only what that table pins, so the table is the one place a core option survives. A platform is skipped, with a log line, if the table maps it to another core. See "Internal resolution" below. |
+| `custom-cont-init.d/51-wiiu-gamepad-window` | `/custom-cont-init.d` | Runs as root at every start, after the image has written labwc's `rc.xml` and before labwc and the broker start. Gives Wii U games their second screen, laid out like the 3DS: sets `<open_pad>true</open_pad>` in Cemu's `settings.xml`, and adds a labwc window rule that puts Cemu's "GamePad View" window at the middle right of the stream (480x270 at 1440,405), on top of the fullscreen TV picture, with no title bar and without taking focus. Players tap the GamePad screen with the mouse. The image regenerates `rc.xml` at every start, so the rule is added again each time. See "Wii U GamePad screen" below. |
 | `custom-cont-init.d/50-seed-emulators` | `/custom-cont-init.d` | Runs as root at every start. Copies the PS1, PS2 and Dreamcast BIOS from the RomM library into DuckStation, PCSX2, Flycast and RetroArch, and pins PCSX2 to the USA SCPH-39001 BIOS. Installs PCSX2's `patches.zip` (upstream's rolling release, validated, refreshed weekly). Sets up xemu: `xemu.toml` with the library's MCPX and Complex 4627 images, a blank HDD, and port 1 on the virtual pad. Installs the full PPSSPP and Wii control maps and the Wii-only Dolphin game settings, binds PCSX2's port 2 (player 2) to the second browser pad, and sets PPSSPP's memory stick to 1 GB. Copies RetroArch's controller profiles and menu assets from the image (`/usr/share/libretro`) when `/config` has none; without the profiles RetroArch ignores Selkies' virtual pads ("Microsoft X-Box 360 pad (0/0) not configured"). Installs the N64 and Mario Kart 64 Xbox-pad remaps and turns off RetroArch's `remap_save_on_exit`. Adds the performance defaults below to Dolphin's `GFX.ini`, `PCSX2.ini` and `xemu.toml`. Copy-if-missing or set-if-missing only, except the three Selkies page scripts (gamepad shim, video sink, playout buffer), which it installs into the Selkies web root (`/usr/share/selkies/web`, container layer) and loads from `index.html` on every start. |
 | `custom-services.d/svc-ppsspp-shm-reaper` | `/custom-services.d` | s6 service. Deletes `/dev/shm/PPSSPP_ID` whenever PPSSPP isn't running; otherwise every launch after a broker stop is a "secondary instance" with game volume 0. |
 | `custom-services.d/svc-webrtc-ip-watch` | `/custom-services.d` | s6 service; sleeps on instances without `WEBRTC_PUBLIC_HOST`. Every 5 minutes it re-resolves the public address. When the WAN IP changes (DDNS), it writes the new one and restarts Selkies at once, since sessions on the old address are already broken. When the instance fell back to websockets at start and the name resolves again, it restarts Selkies into WebRTC, but only while nobody is connected. |
@@ -170,11 +172,59 @@ whether a game is running below speed. In a live A/B on 2026-10-12, giving the t
 physical core on phoenix and then a vCPU of its own in the container (run-queue wait 39 -> 17 ms/s)
 made no felt difference, so CPU contention isn't the cause. Whether Shenmue II actually drops below
 30 fps here is unmeasured: read xemu's Debug > Video FPS during a slowdown before calling it a CPU
-limit (these instances run `surface_scale = 2`).
+limit (these instances ran `surface_scale = 2` then, 3 since 2026-11-30; see "Internal resolution").
 
 Not every freeze is server-side: on 2026-10-12, brief freezes in PCSX2 (Legaia 2, EE ~35%) and
 RetroArch (Smash 64) seen from a remote client never appeared on jf, whose stream stayed
 continuous. Check the client and transport (Selkies client stats, a LAN test) before tuning
 emulators.
+
+## Internal resolution
+
+The stream is 1920x1080, so each 3D system renders at about that height and no more. Tested on jf
+webstation 2 (RTX 3060 Ti) on 2026-11-30, each with a browser watching the stream: **a station
+with no viewer presents only ~8 frames a second**, so a VSync-paced emulator crawls and any
+measurement taken without one is void.
+
+| System | Where it's set | Value | Measured |
+|---|---|---|---|
+| GameCube, Wii (Dolphin) | `50-seed-emulators`: `GFX.ini` `[Settings] InternalResolution` | 3 (was native) | F-Zero GX, Xenoblade Chronicles: 100%, 59.9 FPS; GPU 6% -> 8% |
+| PS2 (PCSX2) | `50-seed-emulators`: `PCSX2.ini` `[EmuCore/GS] upscale_multiplier` | 3 (was native) | Shadow of the Colossus 100% (GPU 7% -> 17%), God of War II 100%, Jak 3 96-100% |
+| Dreamcast (Flycast core) | `49-retroarch-upscale`: `reicast_internal_resolution` | 1440x1080 (was 640x480) | Sonic Adventure 2: 60 FPS; GPU 17% -> 18% |
+| N64 (Mupen64Plus-Next core) | `49-retroarch-upscale`: `mupen64plus-43screensize` | 1440x1080 (was 640x480) | Mario Kart 64, Jet Force Gemini: 60 FPS; GPU 4% -> 5% |
+| PS1 (SwanStation core) | `49-retroarch-upscale`: `swanstation_GPU_ResolutionScale` | 4 (was 1) | Crash Bandicoot 2: 60 FPS; GPU 4% -> 4% |
+| PSP (PPSSPP) | nothing | auto | Already renders at the window's size (Daxter is sharp at 1080p, 30/30) |
+
+`50-seed-emulators` only fills a gap (`set_defaults`), so on a station where the key is already
+set, change it in the emulator's own file while that emulator is stopped. The RetroArch values
+are pinned at every launch; change them in `49-retroarch-upscale`.
+
+Xbox (xemu) renders at `surface_scale = 3` (was 2): Halo holds its 30 FPS at both (29.2 and
+29.4-30.0 distinct frames a second, counted from the stream; xemu shows no counter), with the GPU
+at 13% average and 36% peak at 3. The seed writes that value only into a fresh `xemu.toml`; on a
+station that already has the file, change it there while xemu is stopped. RPCS3's
+`Video: Resolution Scale` lives in each station's `config.yml` and isn't seeded.
+
+## Wii U GamePad screen
+
+`51-wiiu-gamepad-window` lays Wii U games out like the 3DS ones: the TV picture fullscreen and
+the GamePad screen small at the middle right (480x270 at 1440,405), on top, with no title bar.
+Cemu draws the GamePad in a window of its own ("GamePad View", a native Wayland window on this
+image, so it's matched by title); a labwc window rule places it, and `<open_pad>true</open_pad>`
+in Cemu's `settings.xml` opens it with the game.
+
+Player 1 has to be a **Wii U GamePad** for the screen to take taps. The image ships four Pro
+Controller profiles, and the broker's own GamePad profile for player 1 is written only when
+`controller0.xml` is missing, bound to a name-based pad id that SDL doesn't report here (ours is
+`030081b85e0400008e02000014010000`, as in the image's profiles). So the script replaces an
+untouched default `controller0.xml` with the broker's GamePad profile on that id, and keeps the
+default beside it as `controller0.xml.pro-default`. An edited profile is left alone; players 2-4
+stay Pro Controllers. To go back on one station, copy `controller0.xml.pro-default` over
+`controller0.xml` and change one byte of it (a comment will do), so the next start doesn't
+replace it again.
+
+Checked on jf webstation 2 with Mario Kart 8 (2026-11-30): both screens as described, buttons
+work, and a tap on the GamePad screen with the mouse selects the menu entry under it. The Wii U
+A button is the pad's east button, as before.
 
 Azahar (3DS) needs nothing here: the image seeds `qt-config.ini` from `/defaults/azahar.ini`, which already binds the virtual pad (GUID `030081b85e0400008e02000014010000`) through SDL's controller API.
