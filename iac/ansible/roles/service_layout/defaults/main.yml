@@ -1,10 +1,27 @@
 service_layout_name: "{{ inventory_hostname }}"
+# One entry per hub. A Terraform-built guest has one, named after the host. Per entry:
+#   user:  the nologin service user that owns the hub
+#   home:  its home (default /home/<user>)
+#   hub:   the hub directory under the home (default <user>-hub)
+#   group: the hub's group (default service_layout_group, or the user's own group)
+service_layout_hubs:
+  - user: "{{ service_layout_name }}"
 service_layout_subdirs:
   - compose
   - config
   - data
   - logs
   - backups
+# Empty: each hub belongs to its service user's own group. The hand-built hosts use one shared
+# group, devops, with setgid hubs (docs/devops/DEVOPS_SERVICE_STANDARDS.md).
+service_layout_group: ""
+service_layout_home_mode: "0750"
+service_layout_dir_mode: "0750"
+# On the compose dir the group bits double as the ACL mask (see tasks/hub.yml).
+service_layout_compose_mode: "0770"
+# false: leave users, directories and ACLs as they are and manage only the runner's sudo rules.
+# For a hand-built host, whose hubs were laid out by hand.
+service_layout_manage_dirs: true
 service_layout_runner_user: gitlab-runner
 # What deploy.sh may run as root: install root-owned files (.env is root 0600), run
 # docker compose, and set ACLs. The same set as the monitoring host.
@@ -12,3 +29,6 @@ service_layout_runner_sudo:
   - /usr/bin/docker
   - /usr/bin/install
   - /usr/bin/setfacl
+# Extra `Defaults:<runner>` settings, e.g. 'env_keep += "SOPS_AGE_KEY_FILE"' on a host whose
+# deploy script passes variables through sudo.
+service_layout_runner_sudo_defaults: []

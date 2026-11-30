@@ -1,0 +1,41 @@
+- name: Service user {{ hub.user }}
+  ansible.builtin.user:
+    name: "{{ hub.user }}"
+    system: true
+    shell: /usr/sbin/nologin
+    home: "{{ hub_home }}"
+    create_home: true
+
+# On the compose dir the group bits double as the ACL mask, so 0750 there would cut the
+# runner's rwx entry below down to r-x on every run; 0770 keeps the two in agreement.
+- name: Service directories of {{ hub_dir }}
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ hub.user }}"
+    group: "{{ hub_group }}"
+    mode: "{{ service_layout_home_mode if item == hub_home
+              else service_layout_compose_mode if item is search('/compose$')
+              else service_layout_dir_mode }}"
+  loop: "{{ [hub_home, hub_dir] + service_layout_subdirs | map('regex_replace', '^', hub_dir ~ '/') | list }}"
+
+- name: Runner can reach {{ hub_dir }}
+  ansible.posix.acl:
+    path: "{{ item }}"
+    entity: "{{ service_layout_runner_user }}"
+    etype: user
+    permissions: rx
+    state: present
+  loop:
+    - "{{ hub_home }}"
+    - "{{ hub_dir }}"
+
+- name: Runner can write the compose dir of {{ hub_dir }} (now and for new files)
+  ansible.posix.acl:
+    path: "{{ hub_dir }}/compose"
+    entity: "{{ service_layout_runner_user }}"
+    etype: user
+    permissions: rwx
+    default: "{{ item }}"
+    state: present
+  loop: [false, true]

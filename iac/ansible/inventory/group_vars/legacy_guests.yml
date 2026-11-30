@@ -1,0 +1,23 @@
+# Hand-built guests (inventory/legacy.yml). These switches keep the roles from doing anything
+# that restarts containers, moves a package version or changes who can log in. Each one is
+# turned on per host (in inventory/legacy.yml), in its own MR and window.
+
+# Root and password logins stay until their users have named accounts with keys.
+# (Time zones are set per host: systemd timers run on local time, so a change would move them.)
+base_ssh_harden: false
+
+# The pin would upgrade Docker, and a change to daemon.json restarts it: every container on the
+# host restarts either way.
+docker_manage_packages: false
+docker_manage_daemon_json: false
+
+gitlab_runner_manage_packages: false
+
+# Hubs here were laid out by hand (svc:devops, setgid, up to nine per host); the role manages
+# only the runner's sudo rules until a host's hubs are described in service_layout_hubs.
+service_layout_manage_dirs: false
+
+# What the hand-written sudo rules give the runner on gaminghub and traefik today.
+legacy_deploy_sudo_defaults:
+  - secure_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+  - env_keep += "SOPS_AGE_KEY_FILE CI_PROJECT_DIR LIVE_STACK_DIR LIVE_ENV_FILE"

@@ -1,0 +1,33 @@
+# The platform of a hand-built guest (inventory/legacy.yml), after legacy-adopt.yml has created
+# its ansible user. Run by hand from a control node, one host at a time:
+#   iac.sh play legacy.yml --limit monitoring --check --diff     (the diff goes in the MR)
+#   iac.sh play legacy.yml --limit monitoring
+# Not part of site.yml, and no CI job runs it. A clean second run reports changed=0.
+- name: One old host at a time
+  hosts: legacy_guests
+  gather_facts: false
+  tasks:
+    - name: The run names its host
+      ansible.builtin.assert:
+        that: ansible_limit is defined
+        fail_msg: "Pass --limit <host>: this playbook never runs against every old host at once."
+      run_once: true
+
+- name: Base setup and Docker on a hand-built guest
+  hosts: legacy_guests
+  become: true
+  vars: &legacy_login
+    ansible_user: ansible
+    ansible_ssh_private_key_file: "{{ lookup('ansible.builtin.env', 'IAC_SSH_KEY') | default('~/.ssh/homelab-iac', true) }}"
+  roles:
+    - base
+    - docker
+
+- name: Host platform of a GitOps-deployed guest (the apps are deployed by CI from hosts/<host>)
+  hosts: legacy_gitops
+  become: true
+  vars: *legacy_login
+  roles:
+    - gitlab_runner
+    - sops_age
+    - service_layout

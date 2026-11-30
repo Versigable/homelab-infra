@@ -1,57 +1,73 @@
-- name: Keyring directory
-  ansible.builtin.file:
-    path: /etc/apt/keyrings
-    state: directory
-    mode: "0755"
+- name: Docker Engine and Compose from Docker's repository, pinned
+  when: docker_manage_packages
+  block:
+    - name: Keyring directory
+      ansible.builtin.file:
+        path: /etc/apt/keyrings
+        state: directory
+        mode: "0755"
 
-- name: Docker's apt signing key
-  ansible.builtin.get_url:
-    url: https://download.docker.com/linux/debian/gpg
-    dest: /etc/apt/keyrings/docker.asc
-    mode: "0644"
+    - name: Docker's apt signing key
+      ansible.builtin.get_url:
+        url: https://download.docker.com/linux/debian/gpg
+        dest: /etc/apt/keyrings/docker.asc
+        mode: "0644"
 
-- name: Docker's apt repository
-  ansible.builtin.deb822_repository:
-    name: docker
-    types: deb
-    uris: https://download.docker.com/linux/debian
-    suites: "{{ ansible_facts['distribution_release'] }}"
-    components: stable
-    architectures: amd64
-    signed_by: /etc/apt/keyrings/docker.asc
+    - name: No apt source left from a hand install
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: "{{ docker_legacy_apt_sources }}"
 
-- name: Docker Engine and Compose, pinned
-  ansible.builtin.apt:
-    name:
-      - "docker-ce={{ docker_version }}"
-      - "docker-ce-cli={{ docker_version }}"
-      - containerd.io
-      - "docker-compose-plugin={{ docker_compose_version }}"
-    update_cache: true
-    allow_change_held_packages: true
+    - name: Docker's apt repository
+      ansible.builtin.deb822_repository:
+        name: docker
+        types: deb
+        uris: https://download.docker.com/linux/debian
+        suites: "{{ ansible_facts['distribution_release'] }}"
+        components: stable
+        architectures: amd64
+        signed_by: /etc/apt/keyrings/docker.asc
 
-- name: Hold the pinned packages so apt upgrades don't move them
-  ansible.builtin.dpkg_selections:
-    name: "{{ item }}"
-    selection: hold
-  loop:
-    - docker-ce
-    - docker-ce-cli
-    - docker-compose-plugin
+    - name: Docker Engine and Compose, pinned
+      ansible.builtin.apt:
+        name:
+          - "docker-ce={{ docker_version }}"
+          - "docker-ce-cli={{ docker_version }}"
+          - containerd.io
+          - "docker-compose-plugin={{ docker_compose_version }}"
+        update_cache: true
+        allow_change_held_packages: true
 
-# Log limits, plus any host-specific settings (docker_daemon_extra). This task owns the whole
+    - name: Hold the pinned packages so apt upgrades don't move them
+      ansible.builtin.dpkg_selections:
+        name: "{{ item }}"
+        selection: hold
+      loop:
+        - docker-ce
+        - docker-ce-cli
+        - docker-compose-plugin
+
+# Log limits, plus any host-specific settings (docker_daemon_extra). This role owns the whole
 # file, so tools that edit daemon.json themselves (nvidia-ctk runtime configure) aren't used.
+# The file is rewritten only when its settings differ, not its layout: a hand-written file with
+# the same settings stays, because writing it would restart Docker and every container.
+- name: Read the current daemon settings
+  ansible.builtin.slurp:
+    src: /etc/docker/daemon.json
+  register: docker_daemon_current
+  failed_when: false
+  when: docker_manage_daemon_json
+
 - name: Daemon settings
   ansible.builtin.copy:
     dest: /etc/docker/daemon.json
-    content: "{{ docker_daemon_base | combine(docker_daemon_extra) | to_nice_json }}\n"
+    content: "{{ docker_daemon_settings | to_nice_json }}\n"
     mode: "0644"
-  vars:
-    docker_daemon_base:
-      log-driver: json-file
-      log-opts:
-        max-size: "{{ docker_log_max_size }}"
-        max-file: "{{ docker_log_max_file }}"
+  when:
+    - docker_manage_daemon_json
+    - docker_daemon_current.content is not defined
+      or (docker_daemon_current.content | b64decode | from_json) != docker_daemon_settings
   notify: Restart docker
 
 - name: Docker running and enabled

@@ -1,39 +1,48 @@
-- name: Keyring directory
-  ansible.builtin.file:
-    path: /etc/apt/keyrings
-    state: directory
-    mode: "0755"
+- name: GitLab Runner from GitLab's repository, pinned
+  when: gitlab_runner_manage_packages
+  block:
+    - name: Keyring directory
+      ansible.builtin.file:
+        path: /etc/apt/keyrings
+        state: directory
+        mode: "0755"
 
-- name: GitLab Runner's apt signing key
-  ansible.builtin.get_url:
-    url: https://packages.gitlab.com/runner/gitlab-runner/gpgkey
-    dest: /etc/apt/keyrings/gitlab-runner.asc
-    mode: "0644"
+    - name: GitLab Runner's apt signing key
+      ansible.builtin.get_url:
+        url: https://packages.gitlab.com/runner/gitlab-runner/gpgkey
+        dest: /etc/apt/keyrings/gitlab-runner.asc
+        mode: "0644"
 
-- name: GitLab Runner's apt repository
-  ansible.builtin.deb822_repository:
-    name: gitlab-runner
-    types: deb
-    uris: https://packages.gitlab.com/runner/gitlab-runner/debian/
-    suites: "{{ ansible_facts['distribution_release'] }}"
-    components: main
-    signed_by: /etc/apt/keyrings/gitlab-runner.asc
+    - name: No apt source left from a hand install
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: "{{ gitlab_runner_legacy_apt_sources }}"
 
-- name: GitLab Runner, pinned
-  ansible.builtin.apt:
-    name:
-      - "gitlab-runner={{ gitlab_runner_version }}"
-      - "gitlab-runner-helper-images={{ gitlab_runner_version }}"
-    update_cache: true
-    allow_change_held_packages: true
+    - name: GitLab Runner's apt repository
+      ansible.builtin.deb822_repository:
+        name: gitlab-runner
+        types: deb
+        uris: https://packages.gitlab.com/runner/gitlab-runner/debian/
+        suites: "{{ ansible_facts['distribution_release'] }}"
+        components: main
+        signed_by: /etc/apt/keyrings/gitlab-runner.asc
 
-- name: Hold the pinned packages
-  ansible.builtin.dpkg_selections:
-    name: "{{ item }}"
-    selection: hold
-  loop:
-    - gitlab-runner
-    - gitlab-runner-helper-images
+    - name: GitLab Runner, pinned
+      ansible.builtin.apt:
+        name:
+          - "gitlab-runner={{ gitlab_runner_version }}"
+          - "gitlab-runner-helper-images={{ gitlab_runner_version }}"
+        update_cache: true
+        allow_change_held_packages: true
+
+    - name: Hold the pinned packages
+      ansible.builtin.dpkg_selections:
+        name: "{{ item }}"
+        selection: hold
+      loop:
+        - gitlab-runner
+        - gitlab-runner-helper-images
 
 # deploy.sh runs docker compose as gitlab-runner, as on the monitoring host.
 - name: Runner can use Docker
