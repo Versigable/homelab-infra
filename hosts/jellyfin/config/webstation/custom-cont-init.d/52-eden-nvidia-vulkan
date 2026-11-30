@@ -1,30 +1,43 @@
 #!/usr/bin/with-contenv bash
 # Runs as root on every container start (LinuxServer custom-cont-init.d), before the
-# broker starts. Makes Eden (Switch) render on the NVIDIA GPU instead of llvmpipe.
+# broker starts. Makes Eden (Switch) render on the NVIDIA GPU instead of llvmpipe, and
+# runs Eden's GCC build instead of the image's clang-PGO one where a station has it.
 #
-# Why: Eden is a sharun AppImage since image ls52, with its own Vulkan loader. That
-# loader never looks in /etc/vulkan/icd.d, which is where the NVIDIA container toolkit
-# puts nvidia_icd.json. With SHARUN_ALLOW_SYS_VKICD=1 (compose) it does read the
+# 1. The GPU. Eden is a sharun AppImage since image ls52, with its own Vulkan loader.
+# That loader never looks in /etc/vulkan/icd.d, which is where the NVIDIA container
+# toolkit puts nvidia_icd.json. With SHARUN_ALLOW_SYS_VKICD=1 (compose) it does read the
 # system's /usr/share/vulkan/icd.d, but that only holds Mesa's drivers, so Eden picked
 # llvmpipe: Mesa's software renderer, on the CPU. Every Eden session on all four
 # stations ran that way from the ls52 update (2026-11-30, about 00:20 UTC) until this
 # fix: Eden's log said "GPU vendor 8 (llvmpipe)", the CPU sat at 100% with the GPU at
 # 5%, and Tears of the Kingdom hung on its loading screen. A title screen still
-# appears, which is why the ls52 boot tests passed.
+# appears, which is why the ls52 boot tests passed. The fix is the wrapper below:
+# VK_DRIVER_FILES pointing at the NVIDIA ICD (tested on the Forge and jf 3: "GPU vendor
+# 8 (Nvidia)", "Driver: NVIDIA"). VK_ICD_FILENAMES (the older name) did not work; keep
+# SHARUN_ALLOW_SYS_VKICD=1 too.
 #
-# Fix: /usr/local/games/eden, a wrapper that sets VK_DRIVER_FILES to the NVIDIA ICD and
-# then runs the image's own /usr/bin/eden. /usr/local/games comes before /usr/bin on
-# the broker's PATH, and the broker launches plain "eden". Tested 2026-11-30 on the
-# Forge and jf 3: Eden's log then reads "GPU vendor 8 (Nvidia)", "Driver: NVIDIA".
-# VK_ICD_FILENAMES (the older name) did not work; keep SHARUN_ALLOW_SYS_VKICD=1 too.
+# 2. The build. ls52 installs the clang-PGO AppImage of Eden's latest release (v0.2.1).
+# On the GPU, Tears of the Kingdom froze in it after 9 minutes (2026-11-30 06:55 UTC):
+# the game walked through unmapped memory (a flood of "Unmapped Read32/Write32", one
+# core at 100%) and Eden spun on. The image before ls52 had a native GCC build of the
+# same v0.2.1 source, on which TotK ran 15+ minutes. Eden's official gcc-standard
+# AppImage of v0.2.1 then ran TotK 55 minutes on the Forge with no freeze.
+#    Where a station has that build extracted at $STAGED (put there by hand, like
+# Xenia's, from Eden's release; check its SHA-1 against the release's .zsync file), the
+# wrapper runs it, but only while its version matches the image's Eden. Once the
+# image ships a newer Eden, the wrapper goes back to the image's build by itself and
+# this logs it; then delete $STAGED.
 #
-# The wrapper sits in the container layer, so this writes it again at every start.
-# Remove this when Eden's AppImage finds the NVIDIA driver by itself (check Eden's log
-# for "GPU vendor" with the wrapper moved aside). If the image has no /usr/bin/eden,
-# or no NVIDIA ICD, this does nothing.
+# The wrapper is /usr/local/games/eden, in the container layer, so this writes it again
+# at every start: /usr/local/games comes before /usr/bin on the broker's PATH, and the
+# broker launches plain "eden". Remove this when Eden's AppImage finds the NVIDIA
+# driver by itself (check Eden's log for "GPU vendor" with the wrapper moved aside).
+# If the image has no /usr/bin/eden, or no NVIDIA ICD, this does nothing.
+# Optional $1: where to write the wrapper (for testing).
 
 TAG="[eden-nvidia-vulkan]"
-WRAPPER=/usr/local/games/eden
+WRAPPER=${1:-/usr/local/games/eden}
+STAGED=/config/eden-v0.2.1-gcc
 
 if [[ ! -x /usr/bin/eden ]]; then
   echo "$TAG no /usr/bin/eden in this image; nothing to do"
@@ -35,20 +48,38 @@ if [[ ! -f /etc/vulkan/icd.d/nvidia_icd.json && ! -f /usr/share/vulkan/icd.d/nvi
   exit 0
 fi
 
+appimage_version() { # the X-AppImage-Version of an extracted AppImage
+  sed -n 's/^X-AppImage-Version=//p' "$1"/*.desktop 2>/dev/null | head -1
+}
+run='exec /usr/bin/eden "$@"'
+what="the image's Eden"
+if [[ -x "$STAGED/bin/eden" ]]; then
+  image_v=$(appimage_version /opt/eden)
+  staged_v=$(appimage_version "$STAGED")
+  if [[ -n "$staged_v" && "$staged_v" == "$image_v" ]]; then
+    # The image's launcher keeps LD_PRELOAD the same way: sharun drops it unless told to,
+    # and the Selkies gamepad interposer rides it.
+    run="SHARUN_ALLOW_LD_PRELOAD=1 exec $STAGED/bin/eden \"\$@\""
+    what="the GCC build in $STAGED ($staged_v)"
+  else
+    echo "$TAG $STAGED is ${staged_v:-of unknown version} but the image has ${image_v:-an unknown version}; using the image's Eden. Delete $STAGED."
+  fi
+fi
+
 mkdir -p "${WRAPPER%/*}"
 tmp=$(mktemp "${WRAPPER}.XXXXXX")
-cat >"$tmp" <<'WRAP'
+cat >"$tmp" <<WRAP
 #!/bin/sh
 # homelab-infra 52-eden-nvidia-vulkan: Eden's bundled Vulkan loader (sharun AppImage) never looks in
 # /etc/vulkan/icd.d, where the NVIDIA container toolkit puts the NVIDIA ICD, so Eden ran on llvmpipe
-# (CPU at 100%, GPU idle). Point the loader at that file, then run the image's own launcher.
-if [ -z "${VK_DRIVER_FILES:-}" ]; then
+# (CPU at 100%, GPU idle). Point the loader at that file, then run $what.
+if [ -z "\${VK_DRIVER_FILES:-}" ]; then
   for f in /etc/vulkan/icd.d/nvidia_icd.json /usr/share/vulkan/icd.d/nvidia_icd.json; do
-    if [ -f "$f" ]; then VK_DRIVER_FILES=$f; export VK_DRIVER_FILES; break; fi
+    if [ -f "\$f" ]; then VK_DRIVER_FILES=\$f; export VK_DRIVER_FILES; break; fi
   done
 fi
-exec /usr/bin/eden "$@"
+$run
 WRAP
 chmod 0755 "$tmp"
 mv -f "$tmp" "$WRAPPER"
-echo "$TAG $WRAPPER installed: Eden renders on the NVIDIA GPU"
+echo "$TAG $WRAPPER installed: Eden renders on the NVIDIA GPU, using $what"
