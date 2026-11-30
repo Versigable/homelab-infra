@@ -1,0 +1,76 @@
+#!/usr/bin/with-contenv bash
+# Runs as root on every container start (LinuxServer custom-cont-init.d), before
+# svc-broker starts. Pins the internal resolution of three RetroArch cores by adding
+# the options below to the romm-broker's platform table, in the container layer.
+#
+# Why here and not in a config file: the broker rewrites its core options file
+# (/config/.retroarch/broker-core-options.cfg) at every launch with only the options its
+# platform table pins, so a value set in RetroArch's Quick Menu or in that file is gone
+# at the next launch of another core. The table (retroarch_platforms.json) is the one
+# place a core option survives, and the broker reads it once, when it starts.
+#
+# Tested 2026-11-30 on jf webstation 2 (RTX 3060 Ti, 1080p stream), each at full speed:
+#   dc   Flycast          640x480 -> 1440x1080   Sonic Adventure 2: 60 FPS, GPU as before
+#   n64  Mupen64Plus-Next 640x480 -> 1440x1080   Mario Kart 64, Jet Force Gemini: 60 FPS
+#   psx  SwanStation      1x -> 4x               Crash Bandicoot 2: 60 FPS, GPU as before
+# The stream is 1920x1080, so a 4:3 picture is 1440x1080: more than that is thrown away.
+#
+# A platform is skipped, with a log line, when the table no longer maps it to the core
+# the option belongs to. If the table can't be read or doesn't parse, it's left as it is.
+# To change a value, change it here: this runs again on every container start.
+# Optional $1: the file to patch (for testing on a copy).
+
+/lsiopy/bin/python3 -I - "${1:-/lsiopy/lib/python3.14/site-packages/webstation_broker/emulators/retroarch_platforms.json}" <<'PY'
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+TAG = "[retroarch-upscale]"
+# platform: (core the option belongs to, option key, value)
+PINS = {
+    "dc": ("flycast", "reicast_internal_resolution", "1440x1080"),
+    "n64": ("mupen64plus_next", "mupen64plus-43screensize", "1440x1080"),
+    "psx": ("swanstation", "swanstation_GPU_ResolutionScale", "4"),
+}
+table = Path(sys.argv[1])
+try:
+    text = table.read_text(encoding="utf-8")
+    platforms = json.loads(text)
+    if not isinstance(platforms, dict):
+        raise ValueError("not a JSON object")
+except (OSError, ValueError) as exc:
+    print(f"{TAG} cannot use {table}: {exc}; broker left as it is")
+    raise SystemExit(0)
+
+changed = []
+for platform, (core, key, value) in PINS.items():
+    info = platforms.get(platform)
+    if not isinstance(info, dict) or info.get("core") != core:
+        found = info.get("core") if isinstance(info, dict) else None
+        print(f"{TAG} {platform}: expected core {core}, table has {found!r}; skipped")
+        continue
+    options = info.setdefault("core_options", {})
+    if options.get(key) != value:
+        options[key] = value
+        changed.append(f"{platform} {key}={value}")
+
+if not changed:
+    print(f"{TAG} already pinned")
+    raise SystemExit(0)
+mode = os.stat(table).st_mode & 0o777
+fd, tmp = tempfile.mkstemp(dir=table.parent, prefix=table.name + ".", suffix=".tmp")
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(platforms, f, indent=2)
+        f.write("\n")
+    json.loads(Path(tmp).read_text(encoding="utf-8"))
+    os.chmod(tmp, mode)
+    os.replace(tmp, table)
+except (OSError, ValueError) as exc:
+    Path(tmp).unlink(missing_ok=True)
+    print(f"{TAG} could not write {table}: {exc}; broker left as it is")
+    raise SystemExit(0)
+print(f"{TAG} pinned: " + "; ".join(changed))
+PY
