@@ -1,0 +1,54 @@
+- name: Passwords came from the environment
+  ansible.builtin.assert:
+    that:
+      - nut_secondary_password | length > 0
+      - nut_role == 'client' or (nut_primary_password | length > 0 and nut_readonly_password | length > 0)
+    fail_msg: Run under labsecret run (see roles/nut/defaults/main.yml).
+    quiet: true
+
+# The driver can't start without the UPS, so the server waits for the cable instead of
+# leaving a failed nut-driver unit behind.
+- name: Look for the UPS on USB
+  ansible.builtin.shell: "grep -lx {{ nut_ups_vendorid }} /sys/bus/usb/devices/*/idVendor"
+  register: nut_usb
+  changed_when: false
+  failed_when: false
+  when: nut_role == 'server'
+
+- name: The UPS is plugged in
+  ansible.builtin.assert:
+    that: nut_usb.rc == 0
+    fail_msg: "No USB device with vendor {{ nut_ups_vendorid }} on {{ inventory_hostname }}. Plug the UPS's USB cable in first."
+    quiet: true
+  when: nut_role == 'server'
+
+- name: NUT packages
+  ansible.builtin.apt:
+    name: "{{ ['nut-server', 'nut-client'] if nut_role == 'server' else ['nut-client'] }}"
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: NUT config
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "/etc/nut/{{ item.src | regex_replace('\\.j2$', '') }}"
+    owner: root
+    group: nut
+    mode: "{{ item.mode }}"
+  loop: "{{ (nut_server_files if nut_role == 'server' else []) + nut_common_files }}"
+  vars:
+    nut_common_files:
+      - {src: nut.conf.j2, mode: "0644"}
+      - {src: upsmon.conf.j2, mode: "0640"}
+    nut_server_files:
+      - {src: ups.conf.j2, mode: "0640"}
+      - {src: upsd.conf.j2, mode: "0640"}
+      - {src: upsd.users.j2, mode: "0640"}
+  notify: Restart NUT
+
+- name: NUT services
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop: "{{ ['nut-driver.target', 'nut-server', 'nut-monitor'] if nut_role == 'server' else ['nut-monitor'] }}"
