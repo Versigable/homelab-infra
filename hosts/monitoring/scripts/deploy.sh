@@ -12,8 +12,10 @@ set -euo pipefail
 # into the live compose .env (root 0600). lab-activity.env.sops is kept out of
 # .env: its Jellyfin key becomes a 0400 file for the lab-activity container.
 # pushgateway.env.sops is kept out of .env too: it becomes the Pushgateway's
-# basic-auth web config, Prometheus's scrape password, the storm email
-# address in alertmanager.yml and, once it exists, the SMTP token.
+# basic-auth web config, Prometheus's scrape password and the storm email
+# address in alertmanager.yml. smtp.env.sops holds Alertmanager's SMTP token
+# (Proton, alerts@ninjaprivacy.org; shared with Proxmox's `proxmox_alerting`
+# notification target), written as a 0400 file.
 #
 # Usage:
 #   deploy.sh             — Deploy the monitoring stack
@@ -64,6 +66,7 @@ REPO_SOPS_ENV="${REPO_DIR}/hosts/monitoring/secrets/monitoring.env.sops"
 REPO_NTFY_SOPS_ENV="${REPO_DIR}/hosts/monitoring/secrets/ntfy.env.sops"
 REPO_LA_SOPS_ENV="${REPO_DIR}/hosts/monitoring/secrets/lab-activity.env.sops"
 REPO_PG_SOPS_ENV="${REPO_DIR}/hosts/monitoring/secrets/pushgateway.env.sops"
+REPO_SMTP_SOPS_ENV="${REPO_DIR}/hosts/monitoring/secrets/smtp.env.sops"
 REPO_AMGR_TMPL="${REPO_CONFIG_DIR}/alertmanager/alertmanager.yml.tmpl"
 
 log_info "REPO_DIR=${REPO_DIR}"
@@ -80,6 +83,7 @@ sudo -n /usr/bin/install --version >/dev/null 2>&1 || die "runner needs NOPASSWD
 [[ -f "${REPO_SOPS_ENV}" ]]  || die "missing encrypted env: ${REPO_SOPS_ENV}"
 [[ -f "${REPO_NTFY_SOPS_ENV}" ]] || die "missing encrypted env: ${REPO_NTFY_SOPS_ENV}"
 [[ -f "${REPO_LA_SOPS_ENV}" ]] || die "missing encrypted env: ${REPO_LA_SOPS_ENV}"
+[[ -f "${REPO_SMTP_SOPS_ENV}" ]] || die "missing encrypted env: ${REPO_SMTP_SOPS_ENV}"
 [[ -f "${REPO_AMGR_TMPL}" ]] || die "missing alertmanager template: ${REPO_AMGR_TMPL}"
 [[ -d "${LIVE_HUB}" ]]       || die "missing live hub: ${LIVE_HUB} (run one-time bootstrap on the LXC)"
 
@@ -208,7 +212,7 @@ decrypt_and_render() {
 
     # Pushgateway (storm's Home Assistant pushes here): basic-auth web config
     # for the Pushgateway, the same password for Prometheus's scrape, the
-    # storm alert address for alertmanager.yml, and the optional SMTP token.
+    # storm alert address for alertmanager.yml. Then Alertmanager's SMTP token.
     local tmp_pg tmp_pgweb tmp_pgpw tmp_smtp
     tmp_pg="$(mktemp)"; tmp_pgweb="$(mktemp)"; tmp_pgpw="$(mktemp)"; tmp_smtp="$(mktemp)"
     trap 'rm -f "${tmp_env}" "${tmp_amgr}" "${tmp_dc}" "${tmp_nt}" "${tmp_jf}" "${tmp_pg}" "${tmp_pgweb}" "${tmp_pgpw}" "${tmp_smtp}"' EXIT
@@ -217,7 +221,6 @@ decrypt_and_render() {
     pg_hash="$(sed -n 's/^PUSHGATEWAY_PASSWORD_HASH=//p' "${tmp_pg}")"
     storm_email="$(sed -n 's/^STORM_ALERT_EMAIL=//p' "${tmp_pg}")"
     sed -n 's/^PUSHGATEWAY_PASSWORD=//p' "${tmp_pg}" | tr -d '\n' > "${tmp_pgpw}"
-    sed -n 's/^ALERT_SMTP_TOKEN=//p' "${tmp_pg}" | tr -d '\n' > "${tmp_smtp}"
     [[ -n "${pg_hash}" && -s "${tmp_pgpw}" ]] || die "PUSHGATEWAY_PASSWORD(_HASH) missing in pushgateway.env.sops"
     [[ -n "${storm_email}" ]] || die "STORM_ALERT_EMAIL missing in pushgateway.env.sops"
     printf 'basic_auth_users:\n  storm-ha: %s\n' "${pg_hash}" > "${tmp_pgweb}"
@@ -225,11 +228,10 @@ decrypt_and_render() {
     sudo /usr/bin/install -m 0400 -o 65534 -g 65534 "${tmp_pgweb}" "${LIVE_HUB}/secrets/pushgateway/web.yml"
     sudo /usr/bin/install -d -m 0500 -o 65534 -g 65534 "${LIVE_HUB}/secrets/prometheus"
     sudo /usr/bin/install -m 0400 -o 65534 -g 65534 "${tmp_pgpw}" "${LIVE_HUB}/secrets/prometheus/pushgateway_password"
-    if [[ -s "${tmp_smtp}" ]]; then
-      sudo /usr/bin/install -m 0400 -o 65534 -g 65534 "${tmp_smtp}" "${LIVE_HUB}/secrets/alertmanager/smtp_password"
-    else
-      log_warn "ALERT_SMTP_TOKEN not in pushgateway.env.sops yet: storm alert emails will fail until it is added"
-    fi
+    sops -d --input-type dotenv --output-type dotenv "${REPO_SMTP_SOPS_ENV}" \
+      | sed -n 's/^ALERT_SMTP_TOKEN=//p' | tr -d '\n' > "${tmp_smtp}"
+    [[ -s "${tmp_smtp}" ]] || die "ALERT_SMTP_TOKEN missing in smtp.env.sops"
+    sudo /usr/bin/install -m 0400 -o 65534 -g 65534 "${tmp_smtp}" "${LIVE_HUB}/secrets/alertmanager/smtp_password"
 
     # alertmanager.yml holds no secrets, only the storm alert address, which
     # stays out of the repo because it is mirrored to GitHub.
