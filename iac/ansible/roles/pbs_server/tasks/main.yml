@@ -1,8 +1,12 @@
+# Only for the first install. The proxmox-archive-keyring package that comes with PBS then
+# owns this path (a symlink to its .pgp) and keeps it current, so this copy must never
+# replace it: once Proxmox rotates a key, the copy would break apt for the PBS repo.
 - name: Proxmox archive keyring
   ansible.builtin.copy:
     src: proxmox-archive-keyring.gpg
     dest: "{{ pbs_server_keyring }}"
     mode: "0644"
+    force: false
 
 - name: PBS no-subscription repository
   ansible.builtin.deb822_repository:
@@ -13,7 +17,14 @@
     components: pbs-no-subscription
     signed_by: "{{ pbs_server_keyring }}"
 
-# The package can add the enterprise source, which fails apt without a subscription.
+- name: Proxmox Backup Server
+  ansible.builtin.apt:
+    name: proxmox-backup-server
+    update_cache: true
+
+# The install adds the enterprise source (a conffile of proxmox-backup-server), which fails
+# apt without a subscription. Removed after the install, so the first run leaves nothing
+# behind; dpkg doesn't bring a deleted conffile back on upgrade.
 - name: No PBS enterprise repository
   ansible.builtin.file:
     path: "{{ item }}"
@@ -21,11 +32,6 @@
   loop:
     - /etc/apt/sources.list.d/pbs-enterprise.list
     - /etc/apt/sources.list.d/pbs-enterprise.sources
-
-- name: Proxmox Backup Server
-  ansible.builtin.apt:
-    name: proxmox-backup-server
-    update_cache: true
 
 - name: PBS services
   ansible.builtin.systemd_service:
@@ -49,6 +55,7 @@
       ansible.builtin.command: proxmox-backup-manager datastore list --output-format json
       register: pbs_server_datastores
       changed_when: false
+      check_mode: false
 
     - name: Datastore path belongs to the backup user
       ansible.builtin.file:
@@ -80,6 +87,7 @@
       ansible.builtin.command: proxmox-backup-manager verify-job list --output-format json
       register: pbs_server_verify_jobs
       changed_when: false
+      check_mode: false
 
     # Chunks verified in the last 30 days are skipped, so a weekly run reads each backup about
     # once a month.
@@ -100,6 +108,7 @@
       ansible.builtin.command: proxmox-backup-manager prune-job list --output-format json
       register: pbs_server_prune_jobs
       changed_when: false
+      check_mode: false
 
     - name: Prune job (retention of the copy)
       ansible.builtin.command: >-
@@ -124,11 +133,29 @@
       ansible.builtin.command: proxmox-backup-manager sync-job list --output-format json
       register: pbs_server_sync_list
       changed_when: false
+      check_mode: false
+
+    - name: Remotes
+      ansible.builtin.command: proxmox-backup-manager remote list --output-format json
+      register: pbs_server_remote_list
+      changed_when: false
+      check_mode: false
+
+    # A remote holds a secret, so it is made by hand (runbook pbs-wolverine) and the play may
+    # run before it exists: a job whose remote is missing waits for a later run.
+    - name: Sync jobs waiting for their remote
+      ansible.builtin.debug:
+        msg: "Sync job {{ item.id }} skipped: remote {{ item.remote }} doesn't exist yet"
+      vars:
+        remotes: "{{ pbs_server_remote_list.stdout | from_json | map(attribute='name') | list }}"
+      loop: "{{ pbs_server_sync_jobs | rejectattr('remote', 'in', remotes) | list }}"
+      loop_control:
+        label: "{{ item.id }}"
 
     # Pull only: the main PBS has no credential for this one, so it can't delete anything here.
     # remove-vanished stays false, so a backup pruned (or deleted) on the main PBS stays here
     # until this datastore's own prune job removes it.
-    - name: Sync job {{ item.id }}
+    - name: Sync job
       ansible.builtin.command:
         argv: >-
           {{ ['proxmox-backup-manager', 'sync-job', 'update' if exists else 'create', item.id]
@@ -136,18 +163,23 @@
              + ['--remote', item.remote, '--remote-store', item.remote_store,
                 '--schedule', item.schedule, '--remove-vanished', 'false',
                 '--rate-in', item.rate_in]
+             + (['--max-depth', item.max_depth | string] if item.max_depth is defined else [])
              + (filters | map('regex_replace', '^', '--group-filter=') | list) }}
       vars:
         filters: "{{ item.exclude | map('regex_replace', '^', 'exclude:') | list }}"
         current: "{{ pbs_server_sync_list.stdout | from_json | selectattr('id', 'equalto', item.id) | first | default({}) }}"
         exists: "{{ current | length > 0 }}"
+        remotes: "{{ pbs_server_remote_list.stdout | from_json | map(attribute='name') | list }}"
       loop: "{{ pbs_server_sync_jobs }}"
       loop_control:
         label: "{{ item.id }}"
-      when: >-
-        not exists
-        or current.schedule | default('') != item.schedule
-        or current['remote-store'] | default('') != item.remote_store
-        or current['rate-in'] | default('') != item.rate_in
-        or (current['group-filter'] | default([]) | sort) != (filters | sort)
+      when:
+        - item.remote in remotes
+        - >-
+          not exists
+          or current.schedule | default('') != item.schedule
+          or current['remote-store'] | default('') != item.remote_store
+          or current['rate-in'] | default('') != item.rate_in
+          or current['max-depth'] | default(none) != item.max_depth | default(none)
+          or (current['group-filter'] | default([]) | sort) != (filters | sort)
       changed_when: true

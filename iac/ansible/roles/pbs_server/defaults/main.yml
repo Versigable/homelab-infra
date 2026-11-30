@@ -1,5 +1,6 @@
 # Proxmox's archive keyring (Bookworm + Trixie release keys), copied from the wolverine node's
 # /usr/share/keyrings so no key is fetched over the network. sha256 136673be…08db6e45.
+# Only placed when the path is missing: the proxmox-archive-keyring package takes it over.
 pbs_server_keyring: /usr/share/keyrings/proxmox-archive-keyring.gpg
 
 # The datastore, once its disk is in. Unset: PBS is installed with no datastore and no jobs.
@@ -16,11 +17,13 @@ pbs_server_datastore: {}
 
 # Pull sync jobs into pbs_server_datastore. The remote (host, read-only token, fingerprint)
 # holds a secret, so it is created by hand with labsecret (runbook pbs-wolverine), not here;
-# a job here only names it.
+# a job here only names it, and is skipped until that remote exists.
 #   pbs_server_sync_jobs:
 #     - id: xmansion
 #       remote: xmansion
 #       remote_store: ExternalSDD4TB
+#       # Namespace levels below the remote's root to take (0 = root only). Unset: all.
+#       max_depth: 1
 #       schedule: "05:00"
 #       # Groups to leave out, as PBS group filters (e.g. "group:vm/104").
 #       exclude: []
