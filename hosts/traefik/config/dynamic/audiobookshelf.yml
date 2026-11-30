@@ -1,0 +1,15 @@
+http:
+  routers:
+    audiobookshelf-router:
+      rule: "Host(`audiobooks.ninjaprivacy.org`)"
+      service: audiobookshelf-svc
+      entrypoints: [websecure]
+      tls: {}
+      # No authentik-forward: the Audiobookshelf apps log in to the server directly,
+      # and the gate only admits Hokagis. Audiobookshelf's own accounts are the access control.
+  services:
+    audiobookshelf-svc:
+      loadbalancer:
+        servers:
+          - url: http://10.0.1.21:13378
+        passHostHeader: true
