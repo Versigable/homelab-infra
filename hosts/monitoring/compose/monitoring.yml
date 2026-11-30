@@ -25,6 +25,8 @@ services:
       # don't see post-deploy file replacements until the container restarts.
       - ../config/prometheus:/etc/prometheus:ro
       - ../data/prometheus:/prometheus
+      # Pushgateway scrape password as a 0400 file, written by deploy.sh.
+      - ../secrets/prometheus:/run/secrets/prometheus:ro
     ports:
       - "10.1.0.5:9090:9090"
     networks: [monitoring-net]
@@ -216,6 +218,30 @@ services:
       timeout: 10s
       retries: 3
       start_period: 20s
+    networks: [monitoring-net]
+    logging: *logging
+
+  # Pushgateway for storm's Home Assistant (Firekube's personal host).
+  # The firewall only allows storm -> lab, so the lab can't scrape HA; HA
+  # pushes its sensor readings here instead and Prometheus scrapes this.
+  # Basic auth (one user, storm-ha) via a web config deploy.sh renders from
+  # pushgateway.env.sops. Persistence keeps the last push across restarts;
+  # push_time_seconds still ages, so StormHomeAssistantSilent keeps working.
+  pushgateway:
+    image: prom/pushgateway:v1.11.5
+    container_name: pushgateway
+    restart: unless-stopped
+    user: "65534:65534"
+    command:
+      - "--web.config.file=/run/secrets/pushgateway/web.yml"
+      - "--persistence.file=/data/pushgateway.db"
+      - "--persistence.interval=1m"
+    volumes:
+      # Created 65534:65534 by deploy.sh (ensure_data_dirs).
+      - ../data/pushgateway:/data
+      - ../secrets/pushgateway:/run/secrets/pushgateway:ro
+    ports:
+      - "10.1.0.5:9091:9091"
     networks: [monitoring-net]
     logging: *logging
 

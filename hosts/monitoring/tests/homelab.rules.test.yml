@@ -63,3 +63,64 @@ tests:
                 monitoring LXC for 5+ minutes. This pattern points at the WG
                 site-to-site tunnel rather than individual host outages.
                 (Individual host scrape failures fire ScrapeTargetDown instead.)
+
+  # storm: a leak pages at once, and clears when the sensor dries
+  - interval: 1m
+    input_series:
+      - series: 'storm_ha_leak{job="storm_ha", instance="homeassistant", sensor="test-leak"}'
+        values: '0 0 1 1 0'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: StormLeakDetected
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: StormLeakDetected
+        exp_alerts:
+          - exp_labels: {sensor: test-leak, severity: critical, site: storm, service: storm-ha}
+            exp_annotations:
+              summary: "Water leak: test-leak"
+              description: |-
+                The test-leak leak sensor on storm's Home Assistant reads wet.
+                Go and look now. It clears by itself once the sensor is dry.
+      - eval_time: 4m
+        alertname: StormLeakDetected
+        exp_alerts: []
+
+  # storm: pushes stop at 10m; pages once 10m stale plus 5m pending
+  - interval: 1m
+    input_series:
+      - series: 'push_time_seconds{job="storm_ha", instance="homeassistant"}'
+        values: '0+60x10 600x30'
+    alert_rule_test:
+      - eval_time: 24m
+        alertname: StormHomeAssistantSilent
+        exp_alerts: []
+      - eval_time: 27m
+        alertname: StormHomeAssistantSilent
+        exp_alerts:
+          - exp_labels: {severity: critical, site: storm, service: storm-ha}
+            exp_annotations:
+              summary: "storm's Home Assistant has stopped reporting"
+              description: |-
+                No push from storm's Home Assistant for 15+ minutes, so leak alerts
+                can't reach the lab. Check storm and VM 101, then that HA can reach
+                10.1.0.5:9091 (after cutover: the OPNsense source NAT rule on
+                WolverineWireguard).
+
+  # storm: low battery after an hour
+  - interval: 1m
+    input_series:
+      - series: 'storm_ha_battery_percent{job="storm_ha", instance="homeassistant", sensor="test-temp"}'
+        values: '15x80'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: StormSensorBatteryLow
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: StormSensorBatteryLow
+        exp_alerts:
+          - exp_labels: {sensor: test-temp, severity: warning, site: storm, service: storm-ha}
+            exp_annotations:
+              summary: "Low battery: test-temp at 15%"
+              description: |-
+                Replace the battery in the test-temp sensor soon.

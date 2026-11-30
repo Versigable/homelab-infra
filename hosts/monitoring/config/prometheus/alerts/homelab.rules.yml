@@ -230,3 +230,108 @@ groups:
             pve-backup-metrics.py last completed {{ $value | humanizeDuration }} ago on
             every node. Backup staleness alerts are no longer trustworthy until this is
             fixed -- check /etc/cron.d/pve-backup-metrics on phoenix and rogue.
+
+  # ============================================================
+  # storm: Firekube's personal Home Assistant (VM 101 on storm)
+  # HA pushes to the Pushgateway (job="storm_ha"); the lab can't reach storm.
+  # Metric labels carry only a short sensor name (set in HA, not here), so
+  # this file holds no house details. Every alert is labelled site="storm",
+  # which Alertmanager also routes to Firekube's email.
+  # ============================================================
+  - name: storm-home
+    interval: 30s
+    rules:
+      - alert: StormLeakDetected
+        expr: max by (sensor) (storm_ha_leak) == 1
+        labels:
+          severity: critical
+          site: storm
+          service: storm-ha
+        annotations:
+          summary: "Water leak: {{ $labels.sensor }}"
+          description: |-
+            The {{ $labels.sensor }} leak sensor on storm's Home Assistant reads wet.
+            Go and look now. It clears by itself once the sensor is dry.
+
+      - alert: StormHomeAssistantSilent
+        # Watches the push path itself: storm down, HA down, the push automation
+        # broken, or storm -> lab blocked. While this fires, the leak alert above
+        # can't fire either.
+        expr: |-
+          (time() - max(push_time_seconds{job="storm_ha"})) > 600
+            or absent(push_time_seconds{job="storm_ha"})
+        for: 5m
+        labels:
+          severity: critical
+          site: storm
+          service: storm-ha
+        annotations:
+          summary: "storm's Home Assistant has stopped reporting"
+          description: |-
+            No push from storm's Home Assistant for 15+ minutes, so leak alerts
+            can't reach the lab. Check storm and VM 101, then that HA can reach
+            10.1.0.5:9091 (after cutover: the OPNsense source NAT rule on
+            WolverineWireguard).
+
+      - alert: StormSensorUnavailable
+        expr: max by (sensor) (storm_ha_sensor_available) == 0
+        for: 30m
+        labels:
+          severity: warning
+          site: storm
+          service: storm-ha
+        annotations:
+          summary: "Sensor unavailable: {{ $labels.sensor }}"
+          description: |-
+            Home Assistant marks the {{ $labels.sensor }} sensor unavailable. Check its
+            battery, or re-pair it closer to the Zigbee stick.
+
+      - alert: StormSensorQuiet
+        # Battery sensors report at least hourly; ZHA itself only gives up after 6h.
+        expr: (time() - max by (sensor) (storm_ha_sensor_last_report_timestamp_seconds)) > 4 * 3600
+        for: 10m
+        labels:
+          severity: warning
+          site: storm
+          service: storm-ha
+        annotations:
+          summary: "No reading for 4+ hours: {{ $labels.sensor }}"
+          description: |-
+            The {{ $labels.sensor }} sensor last reported {{ $value | humanizeDuration }} ago.
+            It has probably lost the Zigbee network; check the battery or re-pair it.
+
+      - alert: StormTemperatureHigh
+        expr: max by (sensor) (storm_ha_temperature_fahrenheit) > 90
+        for: 15m
+        labels:
+          severity: warning
+          site: storm
+          service: storm-ha
+        annotations:
+          summary: "Hot: {{ $labels.sensor }} at {{ $value | printf \"%.0f\" }} °F"
+          description: |-
+            The {{ $labels.sensor }} sensor has read above 90 °F for 15 minutes.
+
+      - alert: StormTemperatureLow
+        expr: min by (sensor) (storm_ha_temperature_fahrenheit) < 45
+        for: 30m
+        labels:
+          severity: warning
+          site: storm
+          service: storm-ha
+        annotations:
+          summary: "Cold: {{ $labels.sensor }} at {{ $value | printf \"%.0f\" }} °F"
+          description: |-
+            The {{ $labels.sensor }} sensor has read below 45 °F for 30 minutes.
+
+      - alert: StormSensorBatteryLow
+        expr: min by (sensor) (storm_ha_battery_percent) < 20
+        for: 1h
+        labels:
+          severity: warning
+          site: storm
+          service: storm-ha
+        annotations:
+          summary: "Low battery: {{ $labels.sensor }} at {{ $value | printf \"%.0f\" }}%"
+          description: |-
+            Replace the battery in the {{ $labels.sensor }} sensor soon.

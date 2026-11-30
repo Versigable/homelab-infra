@@ -145,6 +145,17 @@ scrape_configs:
     static_configs:
       - targets: ['lab-activity:9469']
 
+  # storm's Home Assistant pushes sensor readings to the Pushgateway (storm
+  # can reach the lab, not the other way round). honor_labels keeps the
+  # pushed job/instance labels instead of this job's.
+  - job_name: 'pushgateway'
+    honor_labels: true
+    basic_auth:
+      username: storm-ha
+      password_file: /run/secrets/prometheus/pushgateway_password
+    static_configs:
+      - targets: ['pushgateway:9091']
+
   # cloudflared connectors: requests through each tunnel and requests in
   # flight. org + us run on cf-tunnel-1 (117) and -2 (118); the wolverine
   # breakglass tunnel on 305. See hosts/cf-tunnel.
