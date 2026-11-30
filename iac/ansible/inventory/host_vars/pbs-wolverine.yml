@@ -1,14 +1,44 @@
 # Offsite PBS (vault: 1-Projects/wolverine-offsite-backup). No Docker, so no feature flags.
 
-# No datastore yet: the external disk is on its way to wolverine (2026-11-30). Once it is in,
-# the node gets a single-disk ZFS pool `offsite` with dataset `offsite/pbs`, and this file gets
-# the bind mount and the datastore (runbook pbs-wolverine):
-#   lxc_bind_mounts:
-#     - id: mp0
-#       host_path: /offsite/pbs
-#       guest_path: /mnt/datastore/offsite
-#   lxc_wait_mounts:
-#     - /offsite/pbs
-#   pbs_server_datastore: {name: offsite, path: /mnt/datastore/offsite, ...}  (see role defaults)
-#   pbs_server_sync_jobs: pull from remote xmansion, leaving out wolverine's own guests
-#     (vm/104, vm/300, ct/301-306): their backups already live offsite in Colorado.
+# The datastore is the node's ZFS dataset offsite/pbs on the external WD Elements 14 TB
+# (pool `offsite`, made 2026-11-30, runbook pbs-wolverine §2). No shared=1: the disk is local
+# to wolverine, so the container can't migrate. vzdump never backs up bind mounts, so
+# wolverine's all-guests backup job takes only the container's own disk.
+lxc_bind_mounts:
+  - id: mp0
+    host_path: /offsite/pbs
+    guest_path: /mnt/datastore/offsite
+# The pre-start hookscript waits for the dataset, so the container never starts on an empty
+# directory of the node's NVMe when the USB disk is late or missing.
+lxc_wait_mounts:
+  - /offsite/pbs
+
+pbs_server_datastore:
+  name: offsite
+  path: /mnt/datastore/offsite
+  gc_schedule: "sat 06:00"
+  verify_schedule: "sun 06:00"
+  # The retention proposed in the project; a human still has to confirm it (tasks, Phase 0).
+  prune: {schedule: "daily 08:00", keep_daily: 7, keep_weekly: 4, keep_monthly: 6}
+
+# Pull from the main PBS through the remote `xmansion`, which is made by hand (runbook §1);
+# the role skips the job until that remote exists. wolverine's own guests are left out: their
+# backups already live offsite in Colorado, and a copy here would sit on the same box as the
+# originals. max_depth 1 takes the root namespace plus storm's (ciphertext, encrypted on
+# storm), which the token can read only once Firekube grants it /storm.
+pbs_server_sync_jobs:
+  - id: xmansion
+    remote: xmansion
+    remote_store: ExternalSDD4TB
+    schedule: "05:00"
+    max_depth: 1
+    exclude:
+      - group:vm/104
+      - group:vm/300
+      - group:ct/301
+      - group:ct/302
+      - group:ct/303
+      - group:ct/304
+      - group:ct/305
+      - group:ct/306
+    rate_in: "20MiB"
