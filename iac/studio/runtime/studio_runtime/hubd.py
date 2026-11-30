@@ -613,9 +613,19 @@ class Broker:
         note from. Whichever cell built it, they saw and said all of it themselves."""
         since = iso(now() - dt.timedelta(days=PLAYED_DAYS))
         with self.depot.db() as db:
-            rows = db.execute("SELECT * FROM sessions WHERE person=? AND state='ended' AND viewer_seconds > 0 "
-                              "AND at >= ? ORDER BY at DESC LIMIT ?", (person, since, PLAYED_MAX)).fetchall()
-        return [dict(self.session_row(s), cell=s["cell"]) for s in rows]
+            rows = db.execute("SELECT s.*, b.catalog AS build_catalog FROM sessions s LEFT JOIN builds b ON b.id = s.build "
+                              "WHERE s.person=? AND s.state='ended' AND s.viewer_seconds > 0 "
+                              "AND s.at >= ? ORDER BY s.at DESC LIMIT ?", (person, since, PLAYED_MAX)).fetchall()
+        return [dict(self.session_row(s), cell=s["cell"], stage=self.stage_of(s["build_catalog"])) for s in rows]
+
+    @staticmethod
+    def stage_of(catalog):
+        """The build's Stage assets, [{"id", "name"}], from its checked catalogue; [] without one."""
+        try:
+            assets = json.loads(catalog).get("assets", []) if catalog else []
+        except (ValueError, AttributeError):
+            return []
+        return [{"id": a["id"], "name": a["name"]} for a in assets if isinstance(a, dict) and "id" in a and "name" in a]
 
     def session_file_of(self, cell, sha, person=None):
         """Is this object a file of a session of one of the cell's builds, or (given the cell's

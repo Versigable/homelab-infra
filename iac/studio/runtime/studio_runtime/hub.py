@@ -184,9 +184,12 @@ def _wall(v):
 def read_timeline(raw):
     """A timeline from its file's bytes: {"wall": epoch seconds at t = 0 or None, "events":
     [{"t", "kind", "fields"}]}. Lines that aren't events are skipped (a session that was cut
-    leaves a half-written last line); at most 5000 events, and short text only."""
+    leaves a half-written last line); at most 5000 events, and short text only.
+    Lines end at a newline and nowhere else: a JSON string may hold U+2028 and the like, where
+    str.splitlines() would also cut. A number too big to keep as one (or NaN) is kept as its text;
+    `wall` is the start's own and any other event's field."""
     wall, events = None, []
-    for line in raw[:MAX_TIMELINE_BYTES].decode("utf-8", errors="replace").splitlines():
+    for line in raw[:MAX_TIMELINE_BYTES].decode("utf-8", errors="replace").split("\n"):
         if len(events) >= MAX_EVENTS:
             break
         try:
@@ -202,12 +205,15 @@ def read_timeline(raw):
             wall = _wall(ev.get("wall"))
         fields = {}
         for k, v in ev.items():
-            if k in ("t", "kind", "wall") or not isinstance(k, str) or not FIELD_RE.match(k) or len(fields) >= MAX_FIELDS:
+            if k in ("t", "kind") or (k == "wall" and kind == "start") or not isinstance(k, str) \
+                    or not FIELD_RE.match(k) or len(fields) >= MAX_FIELDS:
                 continue
             if isinstance(v, str):
                 fields[k] = v[:MAX_FIELD_TEXT]
             elif _scalar(v):
                 fields[k] = v
+            elif isinstance(v, (int, float)):
+                fields[k] = str(v)[:MAX_FIELD_TEXT]
         events.append({"t": float(ev["t"]), "kind": kind, "fields": fields})
     return {"wall": wall, "events": events}
 
