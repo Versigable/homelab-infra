@@ -107,6 +107,27 @@ tests:
                 10.1.0.5:9091 (after cutover: the OPNsense source NAT rule on
                 WolverineWireguard).
 
+  # storm: a temperature sensor silent for 4h fires; a dry leak sensor that silent does not
+  - interval: 1m
+    input_series:
+      - series: 'storm_ha_sensor_last_report_timestamp_seconds{job="storm_ha", instance="homeassistant", sensor="test-temp"}'
+        values: '0x300'
+      - series: 'storm_ha_sensor_last_report_timestamp_seconds{job="storm_ha", instance="homeassistant", sensor="test-leak"}'
+        values: '0x300'
+    alert_rule_test:
+      - eval_time: 230m
+        alertname: StormSensorQuiet
+        exp_alerts: []
+      - eval_time: 260m
+        alertname: StormSensorQuiet
+        exp_alerts:
+          - exp_labels: {sensor: test-temp, severity: warning, site: storm, service: storm-ha}
+            exp_annotations:
+              summary: "No reading for 4+ hours: test-temp"
+              description: |-
+                The test-temp sensor last reported 4h 20m 0s ago.
+                It has probably lost the Zigbee network; check the battery or re-pair it.
+
   # storm: low battery after an hour
   - interval: 1m
     input_series:

@@ -288,7 +288,10 @@ groups:
 
       - alert: StormSensorQuiet
         # Battery sensors report at least hourly; ZHA itself only gives up after 6h.
-        expr: (time() - max by (sensor) (storm_ha_sensor_last_report_timestamp_seconds)) > 4 * 3600
+        # Not leak sensors (label ending in -leak): their entity only updates on wet/dry, and
+        # the Aqara's hourly check-in reaches ZHA's last_seen but no entity, so a dry one looks
+        # quiet forever. StormSensorUnavailable covers them (ZHA's 6h timeout uses last_seen).
+        expr: (time() - max by (sensor) (storm_ha_sensor_last_report_timestamp_seconds{sensor!~".+-leak"})) > 4 * 3600
         for: 10m
         labels:
           severity: warning
