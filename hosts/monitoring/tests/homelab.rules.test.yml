@@ -145,3 +145,24 @@ tests:
               summary: "Low battery: test-temp at 15%"
               description: |-
                 Replace the battery in the test-temp sensor soon.
+
+  # jf: qBit state snapshot stops updating after the first night
+  - interval: 1m
+    input_series:
+      - series: 'qbit_resume_snapshot_last_success_timestamp_seconds{job="node", instance="jf", site="x-mansion"}'
+        values: '0x2400'
+    alert_rule_test:
+      - eval_time: 36h
+        alertname: QbitResumeSnapshotStale
+        exp_alerts: []
+      - eval_time: 37h
+        alertname: QbitResumeSnapshotStale
+        exp_alerts:
+          - exp_labels: {job: node, instance: jf, site: x-mansion, severity: warning, service: jf}
+            exp_annotations:
+              summary: "jf qBittorrent state snapshot is stale"
+              description: |-
+                The last qBit state snapshot on jf is 1d 13h 0m 0s old.
+                It's the only backup of qBit's torrent list. Check
+                `systemctl status qbit-resume-snapshot.service` on jf
+                (hosts/jellyfin/host/README.md).

@@ -1,0 +1,6 @@
+{
+  "runtimes": { "nvidia": { "path": "nvidia-container-runtime", "runtimeArgs": [] } },
+  "default-runtime": "nvidia",
+  "log-driver": "json-file",
+  "log-opts": { "max-size": "50m", "max-file": "3" }
+}

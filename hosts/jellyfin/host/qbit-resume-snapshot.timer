@@ -1,0 +1,12 @@
+# Installed by hand on jf as /etc/systemd/system/qbit-resume-snapshot.timer.
+# 01:15: before fstrim (01:30) and rogue's vzdump (02:00).
+[Unit]
+Description=Nightly qBittorrent state snapshot
+
+[Timer]
+OnCalendar=*-*-* 01:15
+AccuracySec=1min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

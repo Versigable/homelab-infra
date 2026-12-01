@@ -43,6 +43,11 @@ services:
     volumes:
       - /home/jf/config:/config
       - /home/jf/cache:/cache
+      # Transcodes are throwaway, so they live on the scratch disk (VM 108
+      # scsi1, backup=0, same NVMe) since 2026-12-01. On the root disk they
+      # wrote up to 80 GiB a day of short-lived segments into the nightly
+      # PBS backup. Overlays only /cache/transcodes; the rest of /cache stays.
+      - /home/jf/incomplete/jellyfin-transcodes:/cache/transcodes
       - /home/jf/media:/media:ro
       # Movies was migrated to the Liberry pool on 2026-08-29 after
       # Twelve_TB_Mirror reached 100% and stopped accepting writes.
