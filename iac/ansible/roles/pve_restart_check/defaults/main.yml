@@ -1,0 +1,6 @@
+# Restart-needed metrics for the node and its running guests. See tasks/main.yml.
+pve_restart_check_enabled: true
+# How often the check runs.
+pve_restart_check_interval: 1h
+# node_exporter's textfile directory (Debian's prometheus-node-exporter package).
+pve_restart_check_textfile_dir: /var/lib/prometheus/node-exporter

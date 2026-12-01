@@ -19,6 +19,9 @@ proxmox_nodes:
       # Second autostart pass (pve_guests_retry) is X-Mansion's fix for 2026-11-30; MetaVersig's
       # call whether wolverine wants it. Nothing is installed here while this is false.
       pve_guests_retry_enabled: false
+      # Restart-needed metrics (pve_restart_check) exec into every running guest, read-only;
+      # also MetaVersig's call on wolverine.
+      pve_restart_check_enabled: false
   vars:
     # claude-agent unless this control node sets its own agent login (IAC_NODE_USER in
     # ~/.config/homelab-iac/local.env, read by iac.sh).

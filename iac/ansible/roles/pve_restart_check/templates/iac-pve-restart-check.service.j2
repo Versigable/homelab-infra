@@ -1,0 +1,11 @@
+# Managed by homelab-infra iac/ansible (role pve_restart_check).
+[Unit]
+Description=Restart-needed metrics for this node and its guests
+After=pve-guests.service
+ConditionPathExists=/etc/pve/local
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/iac-pve-restart-check
+TimeoutStartSec=15min
+Nice=10

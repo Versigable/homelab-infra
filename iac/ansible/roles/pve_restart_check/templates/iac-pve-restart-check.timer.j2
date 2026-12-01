@@ -1,0 +1,11 @@
+# Managed by homelab-infra iac/ansible (role pve_restart_check).
+[Unit]
+Description=Restart-needed metrics every {{ pve_restart_check_interval }}
+
+[Timer]
+OnBootSec=15min
+OnUnitActiveSec={{ pve_restart_check_interval }}
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target
