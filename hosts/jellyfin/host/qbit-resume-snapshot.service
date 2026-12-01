@@ -1,0 +1,11 @@
+# Installed by hand on jf as /etc/systemd/system/qbit-resume-snapshot.service.
+# See qbit-resume-snapshot.sh.
+[Unit]
+Description=Snapshot qBittorrent state onto the backed-up root disk
+RequiresMountsFor=/home/jf/incomplete /home/jf/arr-hub
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/qbit-resume-snapshot.sh
+Nice=10
+IOSchedulingClass=idle

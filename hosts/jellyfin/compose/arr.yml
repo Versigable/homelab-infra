@@ -162,7 +162,14 @@ services:
     group_add:
       - "1002"
     volumes:
-      - ../config/qbittorrent:/config
+      # On the scratch disk (VM 108 scsi1, backup=0) since 2026-12-01. The
+      # 5-minute resume saves rewrote hundreds of small .fastresume files
+      # each cycle, and every one dirtied a 4 MiB PBS chunk: about 40 GiB a
+      # night of jf's root-disk backup. The backup is now one tarball a night
+      # (hosts/jellyfin/host/qbit-resume-snapshot.sh) on the root disk;
+      # restore with qbit-resume-restore.sh. Docker waits for this mount via
+      # RequiresMountsFor, so qBit can't start on an empty directory.
+      - /home/jf/incomplete/qbittorrent-config:/config
       - /home/jf/media:/media
       # Movie seed data was de-duplicated onto the Liberry pool on 2026-08-30.
       # The 207 seeded movie releases are now HARDLINKS to the library copies
