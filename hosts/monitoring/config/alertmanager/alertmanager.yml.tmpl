@@ -14,16 +14,13 @@ route:
     - receiver: ntfy-urgent
       matchers: ['severity="critical"']
       continue: true
-    # storm (Firekube's Home Assistant) alerts ALSO go to Firekube by email.
-    # `continue: true` again, so they still reach Discord below.
-    - receiver: storm-email
-      matchers: ['site="storm"']
-      continue: true
-    # A problem in the unattended Tuesday 04:30 update window (posted by
-    # Wintermute's update-window-alert) also goes to Firekube by email, through
-    # the same receiver as storm. `continue: true` keeps it in Discord too.
-    - receiver: storm-email
-      matchers: ['alertname="UpdateWindowProblem"']
+    # Every critical and warning alert ALSO goes to Firekube by email
+    # (Firekube 2026-11-30), storm's included. Reminded once a day rather than
+    # every 4h, so long-running warnings don't fill the inbox. `continue: true`
+    # keeps them in Discord below.
+    - receiver: email-firekube
+      matchers: ['severity=~"critical|warning"']
+      repeat_interval: 24h
       continue: true
     # Update-window reminders stay firing for days until someone runs the
     # window; once a day is enough of a nudge.
@@ -66,9 +63,9 @@ receivers:
             type: Bearer
             credentials_file: /run/secrets/alertmanager/ntfy_token
 
-  - name: storm-email
-    # Sent as alerts@ninjaprivacy.org through Proton SMTP, with a send-only
-    # token for this service. The address is kept out of the repo (it's
+  - name: email-firekube
+    # Sent as alerts@ninjaprivacy.org through Proton SMTP, with the send-only
+    # token Proxmox also uses (smtp.env.sops). The address is kept out of the repo (it's
     # mirrored to GitHub): deploy.sh swaps the placeholder for STORM_ALERT_EMAIL
     # from pushgateway.env.sops, and writes the token to a 0400 file.
     email_configs:
