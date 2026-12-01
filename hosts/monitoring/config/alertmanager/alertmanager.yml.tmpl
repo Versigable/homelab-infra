@@ -14,6 +14,13 @@ route:
     - receiver: ntfy-urgent
       matchers: ['severity="critical"']
       continue: true
+    # wolverine's update alerts go only to MetaVersig (Firekube 2026-11-30):
+    # he updates and reboots wolverine by hand, so they're his to act on.
+    # Weekly, like the other update alerts, and no `continue`, so they skip
+    # Firekube's email and Discord.
+    - receiver: email-metaversig
+      matchers: ['service="updates"', 'instance="wolverine"']
+      repeat_interval: 168h
     # Updates-overdue alerts (service="updates") stay firing until a window
     # runs, so they repeat weekly, by email and in Discord (Firekube
     # 2026-11-30). They match here first and stop, so the routes below don't
@@ -68,6 +75,18 @@ receivers:
           authorization:
             type: Bearer
             credentials_file: /run/secrets/alertmanager/ntfy_token
+
+  - name: email-metaversig
+    # MetaVersig's inbox (alerts@ninjaprivacy.org lands in his Proton account),
+    # sent the same way as email-firekube.
+    email_configs:
+      - to: 'alerts@ninjaprivacy.org'
+        from: 'alerts@ninjaprivacy.org'
+        smarthost: 'smtp.protonmail.ch:587'
+        auth_username: 'alerts@ninjaprivacy.org'
+        auth_password_file: /run/secrets/alertmanager/smtp_password
+        require_tls: true
+        send_resolved: true
 
   - name: email-firekube
     # Sent as alerts@ninjaprivacy.org through Proton SMTP, with the send-only
