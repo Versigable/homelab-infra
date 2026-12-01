@@ -4,7 +4,8 @@
 # textfile directory. Read-only: it never restarts anything.
 #
 # pve_restart_needed{kind, vmid, name, reason} 1 for each reason that applies:
-#   kernel: a newer kernel is installed than the one running (node, VMs)
+#   kernel: the running kernel isn't the one the system will boot: the pinned kernel
+#           (/etc/kernel/proxmox-boot-pin) if there is one, else the newest installed (node, VMs)
 #   flag:   /run/reboot-required exists (set by Debian/Ubuntu packages)
 #   libs:   a process still maps a library that an update deleted (node, LXCs, VMs)
 # pve_restart_check_guest_ok{vmid, name, kind} 0 when a guest couldn't be checked (no guest
@@ -18,7 +19,8 @@ trap 'rm -f "${tmp}"' EXIT
 
 # Runs inside the system being checked; prints one reason per line.
 probe='
-newest=$(ls /lib/modules 2>/dev/null | sort -V | tail -1)
+newest=$(cat /etc/kernel/proxmox-boot-pin 2>/dev/null)
+[ -n "$newest" ] || newest=$(ls /lib/modules 2>/dev/null | sort -V | tail -1)
 [ "$KERNEL_CHECK" = 1 ] && [ -n "$newest" ] && [ "$(uname -r)" != "$newest" ] && echo kernel
 [ -e /run/reboot-required ] && echo flag
 grep -s -l -E "\.so[.0-9]* \(deleted\)" /proc/[0-9]*/maps 2>/dev/null | head -1 | grep -q . && echo libs
