@@ -1,0 +1,74 @@
+# promtool unit tests for the updates-overdue group in homelab.rules.yml.
+# Separate from homelab.rules.test.yml because these span weeks: an hourly
+# evaluation keeps them fast. Run from this directory, like the other file:
+#   docker run --rm -v "$PWD/..:/m:ro" -w /m/tests --entrypoint promtool prom/prometheus:v3.0.1 test rules updates-overdue.test.yml
+rule_files:
+  - ../config/prometheus/alerts/homelab.rules.yml
+evaluation_interval: 1h
+tests:
+  # Security updates: phoenix waits 14 days and fires; rogue is upgraded
+  # (count 0) on day 3, so its clock resets.
+  - interval: 1h
+    input_series:
+      - series: 'apt_upgrades_pending{instance="phoenix", origin="Debian:trixie-security/stable-security", arch="amd64"}'
+        values: '5x400'
+      - series: 'apt_upgrades_pending{instance="rogue", origin="Debian:trixie-security/stable-security", arch="amd64"}'
+        values: '5x70 0 5x329'
+    alert_rule_test:
+      - eval_time: 13d
+        alertname: NodeSecurityUpdatesOverdue
+        exp_alerts: []
+      - eval_time: 14d1h
+        alertname: NodeSecurityUpdatesOverdue
+        exp_alerts:
+          - exp_labels: {instance: phoenix, severity: warning, service: updates}
+            exp_annotations:
+              summary: "Security updates waiting 14+ days: phoenix"
+              description: |-
+                phoenix has had security updates waiting for 14+ days.
+                The Tuesday 04:30 run should have taken them by now: check its logs on
+                wintermute (~/.local/state/update-window/) and the vault notes.
+
+  # Any update for 6 weeks; wolverine gets its own note.
+  - interval: 1h
+    input_series:
+      - series: 'apt_upgrades_pending{instance="wolverine", origin="Debian:trixie/stable", arch="amd64"}'
+        values: '3x1020'
+    alert_rule_test:
+      - eval_time: 41d
+        alertname: NodeUpdatesOverdue
+        exp_alerts: []
+      - eval_time: 42d1h
+        alertname: NodeUpdatesOverdue
+        exp_alerts:
+          - exp_labels: {instance: wolverine, severity: warning, service: updates}
+            exp_annotations:
+              summary: "Updates waiting 6+ weeks: wolverine"
+              description: |-
+                wolverine has had updates waiting for 6+ weeks.
+                wolverine is updated by hand: MetaVersig's to schedule.
+
+  # A restart needed for 14 days; quiet at 13 days and when the check is fresh.
+  - interval: 1h
+    input_series:
+      - series: 'pve_restart_needed{instance="rogue", kind="lxc", vmid="103", name="ServiceHub", reason="libs"}'
+        values: '1x400'
+      - series: 'pve_restart_check_last_run_timestamp_seconds{instance="rogue"}'
+        values: '0+3600x400'
+    alert_rule_test:
+      - eval_time: 13d
+        alertname: GuestRestartOverdue
+        exp_alerts: []
+      - eval_time: 14d1h
+        alertname: GuestRestartOverdue
+        exp_alerts:
+          - exp_labels: {instance: rogue, kind: lxc, vmid: "103", name: ServiceHub, severity: warning, service: updates}
+            exp_annotations:
+              summary: "Restart needed for 14+ days: ServiceHub (lxc 103 on rogue)"
+              description: |-
+                ServiceHub has run an old kernel or old libraries for 14+ days.
+                The Tuesday 04:30 run should have restarted it: check its logs on
+                wintermute (~/.local/state/update-window/).
+      - eval_time: 14d1h
+        alertname: RestartCheckStale
+        exp_alerts: []

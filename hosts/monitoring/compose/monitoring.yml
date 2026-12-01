@@ -15,7 +15,8 @@ services:
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
       - "--storage.tsdb.path=/prometheus"
-      - "--storage.tsdb.retention.time=30d"
+      # 60d so the updates-overdue alerts can look back 6 weeks (~11 GB).
+      - "--storage.tsdb.retention.time=60d"
       - "--web.enable-lifecycle"
       - "--web.external-url=http://10.1.0.5:9090"
     volumes:

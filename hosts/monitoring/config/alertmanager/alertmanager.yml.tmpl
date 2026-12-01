@@ -14,7 +14,18 @@ route:
     - receiver: ntfy-urgent
       matchers: ['severity="critical"']
       continue: true
-    # Every critical and warning alert ALSO goes to Firekube by email
+    # Updates-overdue alerts (service="updates") stay firing until a window
+    # runs, so they repeat weekly, by email and in Discord (Firekube
+    # 2026-11-30). They match here first and stop, so the routes below don't
+    # resend them on their own schedule.
+    - receiver: email-firekube
+      matchers: ['service="updates"']
+      repeat_interval: 168h
+      continue: true
+    - receiver: discord
+      matchers: ['service="updates"']
+      repeat_interval: 168h
+    # Every other critical and warning alert ALSO goes to Firekube by email
     # (Firekube 2026-11-30), storm's included. Reminded once a day rather than
     # every 4h, so long-running warnings don't fill the inbox. `continue: true`
     # keeps them in Discord below.
@@ -22,11 +33,6 @@ route:
       matchers: ['severity=~"critical|warning"']
       repeat_interval: 24h
       continue: true
-    # Update-window reminders stay firing for days until someone runs the
-    # window; once a day is enough of a nudge.
-    - receiver: discord
-      matchers: ['service="updates"']
-      repeat_interval: 24h
     - receiver: discord
 
 receivers:
