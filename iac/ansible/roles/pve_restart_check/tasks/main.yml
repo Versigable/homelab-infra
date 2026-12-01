@@ -1,0 +1,50 @@
+# Restart-needed metrics for the node and every running guest, for the update-window alerts
+# (hosts/monitoring, group update-windows). Guests install security patches on their own
+# (unattended-upgrades) but don't restart, so a patched kernel or library can sit unused for
+# weeks; this makes that visible. node_exporter's textfile collector exports the file.
+# The check is read-only: `pct exec` / `qm guest exec` into each running guest to look at the
+# kernel, /run/reboot-required and deleted libraries still in use. VMs need the guest agent.
+- name: Restart-check script
+  ansible.builtin.template:
+    src: iac-pve-restart-check.sh.j2
+    dest: /usr/local/sbin/iac-pve-restart-check
+    mode: "0755"
+  when: pve_restart_check_enabled | bool
+
+- name: Restart-check service and timer
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: "0644"
+  loop:
+    - iac-pve-restart-check.service
+    - iac-pve-restart-check.timer
+  notify: Reload systemd
+  when: pve_restart_check_enabled | bool
+
+- name: Flush handlers so systemd sees the units
+  ansible.builtin.meta: flush_handlers
+
+- name: Restart-check timer enabled and started
+  ansible.builtin.systemd_service:
+    name: iac-pve-restart-check.timer
+    enabled: true
+    state: started
+  when: pve_restart_check_enabled | bool
+  # In --check the unit file isn't written, so systemd can't find it yet.
+  ignore_errors: "{{ ansible_check_mode }}"
+
+- name: Look for the timer on a node where the check is off
+  ansible.builtin.stat:
+    path: /etc/systemd/system/iac-pve-restart-check.timer
+  register: pve_restart_check_timer_file
+  when: not (pve_restart_check_enabled | bool)
+
+- name: Restart-check timer stopped where the check is off
+  ansible.builtin.systemd_service:
+    name: iac-pve-restart-check.timer
+    enabled: false
+    state: stopped
+  when:
+    - not (pve_restart_check_enabled | bool)
+    - pve_restart_check_timer_file.stat.exists

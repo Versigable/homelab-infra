@@ -47,3 +47,24 @@ tests:
                 wolverine has had updates waiting for 28+ days. Approve
                 the next Tuesday 06:00 window (updates, then a reboot).
                 wolverine is MetaVersig's to update and reboot.
+
+  # Restart needed: a container with old libraries, after an hour.
+  - interval: 15m
+    input_series:
+      - series: 'pve_restart_needed{instance="rogue", kind="lxc", vmid="103", name="ServiceHub", reason="libs"}'
+        values: '1x8'
+      - series: 'pve_restart_check_last_run_timestamp_seconds{instance="rogue"}'
+        values: '0+900x8'
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: GuestRestartNeeded
+        exp_alerts:
+          - exp_labels: {instance: rogue, kind: lxc, vmid: "103", name: ServiceHub, severity: warning, service: updates}
+            exp_annotations:
+              summary: "Restart needed: ServiceHub (lxc 103 on rogue)"
+              description: |-
+                ServiceHub is running an old kernel or old libraries after its
+                updates. It gets restarted in the next Tuesday 06:00 window.
+      - eval_time: 2h
+        alertname: RestartCheckStale
+        exp_alerts: []

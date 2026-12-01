@@ -68,6 +68,12 @@ scrape_configs:
         labels:
           instance: jf
           site: x-mansion
+      # PBS (10.0.4.1): node-exporter + collectors from apt, installed by hand
+      # 2026-11-30 for the update-window alerts (apt_upgrades_pending).
+      - targets: ['10.0.4.1:9100']
+        labels:
+          instance: pbs
+          site: x-mansion
       # ThinkStation PGX (co-owned with Emilio and Dave; installed by hand from
       # hosts/pgx/node-exporter/, no CI).
       # Besides host metrics it carries a textfile from pgx-metrics.sh: GB10
