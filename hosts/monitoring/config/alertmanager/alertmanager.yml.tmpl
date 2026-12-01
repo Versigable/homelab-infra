@@ -19,6 +19,12 @@ route:
     - receiver: storm-email
       matchers: ['site="storm"']
       continue: true
+    # A problem in the unattended Tuesday 04:30 update window (posted by
+    # Wintermute's update-window-alert) also goes to Firekube by email, through
+    # the same receiver as storm. `continue: true` keeps it in Discord too.
+    - receiver: storm-email
+      matchers: ['alertname="UpdateWindowProblem"']
+      continue: true
     # Update-window reminders stay firing for days until someone runs the
     # window; once a day is enough of a nudge.
     - receiver: discord
