@@ -26,7 +26,7 @@ tests:
               summary: "Security updates waiting 7+ days: phoenix"
               description: |-
                 phoenix has had security updates pending for a week.
-                Consider approving an early window (updates, then a reboot).
+                The next Tuesday 04:30 window updates and reboots it.
 
   # Monthly: any update waiting 28 days; the wolverine note shows.
   - interval: 1h
@@ -44,9 +44,9 @@ tests:
             exp_annotations:
               summary: "Monthly update window due: wolverine"
               description: |-
-                wolverine has had updates waiting for 28+ days. Approve
-                the next Tuesday 06:00 window (updates, then a reboot).
-                wolverine is MetaVersig's to update and reboot.
+                wolverine has had updates waiting for 28+ days. The next
+                Tuesday 04:30 window updates and reboots it.
+                Except wolverine: MetaVersig updates and reboots it.
 
   # Restart needed: a container with old libraries, after an hour.
   - interval: 15m
@@ -64,7 +64,7 @@ tests:
               summary: "Restart needed: ServiceHub (lxc 103 on rogue)"
               description: |-
                 ServiceHub is running an old kernel or old libraries after its
-                updates. It gets restarted in the next Tuesday 06:00 window.
+                updates. It gets restarted in the next Tuesday 04:30 window.
       - eval_time: 2h
         alertname: RestartCheckStale
         exp_alerts: []

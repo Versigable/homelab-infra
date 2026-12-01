@@ -340,23 +340,23 @@ groups:
   # Update windows (Discord, a reminder once a day)
   #
   # Proxmox nodes are not auto-patched: updates and the reboot happen in the
-  # monthly window, Tuesday 06:00 America/Denver, one node at a time, once a
-  # human approves. These say when that window is due. The counts come from
+  # Tuesday 04:30 America/Denver window, one node at a time. Wintermute runs it
+  # from cron when one of these is firing (Firekube's standing OK, 2026-11-30;
+  # never wolverine), so they say what that window will do. The counts come from
   # prometheus-node-exporter-collectors' apt timer (apt_upgrades_pending,
   # labelled by origin), which phoenix, rogue and wolverine run. An upgrade
   # brings the count to 0, which resets the clock.
   #
   # NodeUpdateWindowDue: updates have waited 28 days (the monthly window).
-  # NodeSecurityUpdatesWaiting: security updates have waited 7 days, so
-  # approve an early window. apt can't say which patches need a reboot or how
+  # NodeSecurityUpdatesWaiting: security updates have waited 7 days, so the
+  # next window takes them early. apt can't say which patches need a reboot or how
   # critical they are; read them on the node (`apt list --upgradable`).
   # The count_over_time half needs the period on record, with 12 hourly
   # points of slack (28d) or 6 (7d) for scrape gaps and reboots, so a node
   # that only just started reporting doesn't fire on day one.
   # GuestRestartNeeded: a node or guest is running an old kernel or old
   # libraries after its (automatic) patches; pve_restart_check on phoenix and
-  # rogue writes these every hour. Firekube 2026-11-30: restarts like these
-  # are done in the next Tuesday window without asking.
+  # rogue writes these every hour.
   # wolverine's window is MetaVersig's: agents never reboot it.
   # ============================================================
   - name: update-windows
@@ -373,9 +373,9 @@ groups:
         annotations:
           summary: "Monthly update window due: {{ $labels.instance }}"
           description: |-
-            {{ $labels.instance }} has had updates waiting for 28+ days. Approve
-            the next Tuesday 06:00 window (updates, then a reboot).{{ if eq $labels.instance "wolverine" }}
-            wolverine is MetaVersig's to update and reboot.{{ end }}
+            {{ $labels.instance }} has had updates waiting for 28+ days. The next
+            Tuesday 04:30 window updates and reboots it.{{ if eq $labels.instance "wolverine" }}
+            Except wolverine: MetaVersig updates and reboots it.{{ end }}
 
       - alert: NodeSecurityUpdatesWaiting
         expr: |-
@@ -389,8 +389,8 @@ groups:
           summary: "Security updates waiting 7+ days: {{ $labels.instance }}"
           description: |-
             {{ $labels.instance }} has had security updates pending for a week.
-            Consider approving an early window (updates, then a reboot).{{ if eq $labels.instance "wolverine" }}
-            wolverine is MetaVersig's to update and reboot.{{ end }}
+            The next Tuesday 04:30 window updates and reboots it.{{ if eq $labels.instance "wolverine" }}
+            Except wolverine: MetaVersig updates and reboots it.{{ end }}
 
       - alert: GuestRestartNeeded
         expr: max by (instance, kind, vmid, name) (pve_restart_needed) == 1
@@ -402,7 +402,7 @@ groups:
           summary: "Restart needed: {{ $labels.name }} ({{ $labels.kind }} {{ $labels.vmid }} on {{ $labels.instance }})"
           description: |-
             {{ $labels.name }} is running an old kernel or old libraries after its
-            updates. It gets restarted in the next Tuesday 06:00 window.
+            updates. It gets restarted in the next Tuesday 04:30 window.
 
       - alert: RestartCheckStale
         expr: time() - pve_restart_check_last_run_timestamp_seconds > 3 * 3600
