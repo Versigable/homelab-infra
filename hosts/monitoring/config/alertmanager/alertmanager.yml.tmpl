@@ -19,6 +19,11 @@ route:
     - receiver: storm-email
       matchers: ['site="storm"']
       continue: true
+    # Update-window reminders stay firing for days until someone runs the
+    # window; once a day is enough of a nudge.
+    - receiver: discord
+      matchers: ['service="updates"']
+      repeat_interval: 24h
     - receiver: discord
 
 receivers:
