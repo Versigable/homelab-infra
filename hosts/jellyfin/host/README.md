@@ -52,3 +52,14 @@ directory; `QbitResumeSnapshotStale` alerts when it's over 36 h old.
 
 `default-runtime: nvidia` in `daemon.json` must stay: Jellyfin and the
 webstations get the GPU through it.
+
+## Cutover log
+
+2026-12-01 09:18–09:20 MST (Wintermute, Firekube's go): stacks stopped, qBit
+state copied to the scratch disk (`diff -rq` identical; the old copy is at
+`/home/jf/arr-hub/config/qbittorrent.moved-2026-12-01`, delete after a week),
+`daemon.json` installed, dockerd restarted, all four stacks recreated with this
+branch's compose, `jf-netns-reconcile` run. Afterwards: 1,536 torrents in the
+same states, qBit connected on the same ProtonVPN exit, Jellyfin healthy with
+the 3060 Ti, first snapshot 172 MiB / 1,536 torrents. The CI deploy on merge
+re-installs identical compose files, so it recreates nothing.
