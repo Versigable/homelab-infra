@@ -42,17 +42,18 @@ One webstation runs one game session, so there are three, to let three games str
 
 | Instance | Container | `/config` | jf vCPUs | Broker (RomM, LAN) | Player path (Traefik) |
 |---|---|---|---|---|---|
-| 1 | `romm-webstation` | `config` | 0-3 | `http://10.0.1.8:3010` | `/streaming` |
-| 2 | `romm-webstation-2` | `config-2` | 4-7 | `http://10.0.1.8:3020` | `/streaming-2` |
-| 3 | `romm-webstation-3` | `config-3` | 8-11 | `http://10.0.1.8:3030` | `/streaming-3` |
+| 1 | `romm-webstation` | `config` | 0-7 | `http://10.0.1.8:3010` | `/streaming` |
+| 2 | `romm-webstation-2` | `config-2` | 4-11 | `http://10.0.1.8:3020` | `/streaming-2` |
+| 3 | `romm-webstation-3` | `config-3` | 8-15 | `http://10.0.1.8:3030` | `/streaming-3` |
 
-Each runs on its own 4 of jf's 12 vCPUs (a cpuset, not a CFS quota) and is capped at 5 GiB
-(3 GiB until 2026-11-28, raised for Wii U/Cemu; jf has 16 GiB, so the three caps overcommit it
-on purpose); all three share the 3060 Ti. `oom_score_adj: 500` makes a game, not Jellyfin, the
-kernel's first pick if jf as a whole runs out of memory. The cpusets keep an emulator's hot thread from
-being bounced across all 12 vCPUs, which cost xemu about 8% of its CPU time. On phoenix, jf
-is pinned to the faster CCD (`qm` affinity `0-7,16-23`), which lives in the Proxmox config,
-not here.
+Each runs on 8 of jf's 16 vCPUs, overlapping so no vCPU serves more than two stations (a
+cpuset, not a CFS quota), and is capped at 10 GiB since 2026-12-02 so each can take the big
+Switch games (3 GiB until 2026-11-28, then 5 GiB for Wii U/Cemu, then 8 GiB with station 3 at
+10 GiB; jf has 32 GiB, so the three caps overcommit it on purpose). All three share the
+3060 Ti. `oom_score_adj: 500` makes a game, not Jellyfin, the kernel's first pick if jf as a
+whole runs out of memory. The cpusets keep an emulator's hot thread from being bounced across
+every vCPU, which cost xemu about 8% of its CPU time. jf is VM 108 on rogue (16 host threads,
+no host affinity) since 2026-10-24; its RAM and vCPU count live in the Proxmox config, not here.
 They share `BROKER_SECRET`: RomM's `STREAMING_BROKER_SECRET` env var overrides every
 container's `broker_secret`, so the secrets can't differ.
 
