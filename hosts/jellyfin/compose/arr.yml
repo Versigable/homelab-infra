@@ -139,7 +139,7 @@ services:
       start_period: 60s
 
   qbittorrent:
-    image: lscr.io/linuxserver/qbittorrent:5.2.4_v2.0.15-ls480
+    image: lscr.io/linuxserver/qbittorrent:5.3.1_v2.1.3-ls491
     container_name: qbittorrent
     network_mode: "service:wg-proton"
     # Docker's default 10s stop timeout is too short here. On SIGTERM
