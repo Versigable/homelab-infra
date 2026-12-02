@@ -32,7 +32,7 @@ services:
   # Network alias `gluetun` is kept on purpose: Sonarr and Radarr address
   # qBittorrent as host "gluetun" port 8080.
   wg-proton:
-    image: alpine:3.24
+    image: alpine:3.24.4
     container_name: wg-proton
     cap_add:
       - NET_ADMIN
@@ -230,7 +230,7 @@ services:
   # qBittorrent stayed down for 21 h. Only containers with a non-empty
   # State.Error are started, so a qBittorrent stopped by hand stays stopped.
   gluetun-watchdog:
-    image: docker:27-cli
+    image: docker:27.5.1-cli
     container_name: gluetun-watchdog
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
