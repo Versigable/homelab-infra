@@ -8,6 +8,10 @@
 # registries, so adopting this file changes no running software.
 #
 # To upgrade: bump a tag here deliberately, in its own MR.
+#
+# One exception (2026-12-02, Firekube): flaresolverr floats on :latest. It keeps no
+# data, old versions stop solving Cloudflare's checks on their own, and it comes
+# from ghcr.io, so it adds no Docker Hub pulls. It moves on the next arr deploy.
 name: arr-hub
 
 services:
@@ -375,7 +379,7 @@ services:
     restart: unless-stopped
 
   flaresolverr:
-    image: ghcr.io/flaresolverr/flaresolverr:v3.5.2
+    image: ghcr.io/flaresolverr/flaresolverr:latest   # floats on purpose, see the note at the top
     container_name: flaresolverr
     environment:
       - LOG_LEVEL=info
