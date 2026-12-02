@@ -26,6 +26,30 @@ log_error()   { echo -e "${RED}[deploy]${NC} $*"; }
 
 die() { log_error "ERROR: $*"; exit 1; }
 
+# Pull images, except tier-1 services (label lab.update-tier=1): only the Tuesday
+# window updates those (5-Decisions/2026-12-02_container-update-tiers), and from
+# Compose 2.39 `pull` ignores their pull_policy: missing. Up to 3 tries, since one
+# dropped registry connection fails the whole pull (jf -> ghcr.io, 2026-12-02).
+# Optional arguments limit it to those services.
+# Run it in the stack directory.
+compose_pull() {
+  local services try
+  services=$(sudo /usr/bin/docker compose config --format json | python3 -c '
+import json, sys
+want = set(sys.argv[1:])
+for name, s in json.load(sys.stdin)["services"].items():
+    if "image" in s and (s.get("labels") or {}).get("lab.update-tier") != "1" and (not want or name in want):
+        print(name)' "$@") || return 1
+  [[ -n "${services}" ]] || return 0
+  for try in 1 2 3; do
+    # shellcheck disable=SC2086  # one service name per word
+    sudo /usr/bin/docker compose pull --quiet ${services} && return 0
+    echo "compose pull failed (try ${try}/3)" >&2
+    if (( try < 3 )); then sleep 15; fi
+  done
+  return 1
+}
+
 require_cmd() {
   command -v "$1" >/dev/null 2>&1 || die "missing command: $1"
 }
@@ -191,16 +215,12 @@ deploy_stack() {
   # Every step is checked by hand: deploy_stack runs under `if !`, where bash ignores
   # `set -e`, so a failed pull or up used to end in "deployed successfully" (homepage and
   # kreoly-dev, 2026-12-02). A failed pull still runs `up -d`, so config changes apply on
-  # the images already present, but the job fails. ghcr drops connections now and then,
-  # so the pull gets three tries.
+  # the images already present, but the job fails. compose_pull retries.
   local rc=0
   (
     cd "${live_stack_dir}"
     pull_ok=0
-    for _ in 1 2 3; do
-      sudo /usr/bin/docker compose pull && { pull_ok=1; break; }
-      sleep 10
-    done
+    compose_pull && pull_ok=1
     sudo /usr/bin/docker compose up -d || exit 1
     sudo /usr/bin/docker compose ps
     (( pull_ok )) || exit 2

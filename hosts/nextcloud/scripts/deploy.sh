@@ -29,6 +29,31 @@ log_success() { echo -e "${GREEN}[deploy]${NC} $*"; }
 log_warn()    { echo -e "${YELLOW}[deploy]${NC} $*"; }
 log_error()   { echo -e "${RED}[deploy]${NC} $*"; }
 die() { log_error "ERROR: $*"; exit 1; }
+
+# Pull images, except tier-1 services (label lab.update-tier=1): only the Tuesday
+# window updates those (5-Decisions/2026-12-02_container-update-tiers), and from
+# Compose 2.39 `pull` ignores their pull_policy: missing. Up to 3 tries, since one
+# dropped registry connection fails the whole pull (jf -> ghcr.io, 2026-12-02).
+# Optional arguments limit it to those services.
+# Run it in the stack directory.
+compose_pull() {
+  local services try
+  services=$(sudo /usr/bin/docker compose config --format json | python3 -c '
+import json, sys
+want = set(sys.argv[1:])
+for name, s in json.load(sys.stdin)["services"].items():
+    if "image" in s and (s.get("labels") or {}).get("lab.update-tier") != "1" and (not want or name in want):
+        print(name)' "$@") || return 1
+  [[ -n "${services}" ]] || return 0
+  for try in 1 2 3; do
+    # shellcheck disable=SC2086  # one service name per word
+    sudo /usr/bin/docker compose pull --quiet ${services} && return 0
+    echo "compose pull failed (try ${try}/3)" >&2
+    if (( try < 3 )); then sleep 15; fi
+  done
+  return 1
+}
+
 require_cmd() { command -v "$1" >/dev/null 2>&1 || die "missing command: $1"; }
 
 TARGET="${1:-nextcloud}"
@@ -144,10 +169,10 @@ ensure_data_dirs() {
 
 # -------- Compose up --------
 compose_up() {
-  log_info "docker compose pull && up -d"
+  log_info "compose_pull && up -d"
   (
     cd "${LIVE_COMPOSE_DIR}"
-    sudo /usr/bin/docker compose pull --quiet
+    compose_pull
     # The project has its own name (name: nextcloud), so --remove-orphans only
     # touches this stack.
     sudo /usr/bin/docker compose up -d --remove-orphans
