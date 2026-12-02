@@ -1,0 +1,118 @@
+#!/usr/bin/with-contenv bash
+# Runs as root on every container start (LinuxServer custom-cont-init.d), before
+# svc-broker starts. Adds three RomM platforms to the romm-broker's RetroArch table, in
+# the container layer, for the streamed arcade library (MetaVersig, 2026-12-02: MAME
+# games the browser player can't run, light-gun games, Naomi/Atomiswave and Model 3):
+#
+#   mame        libretro MAME (the buildbot's core is MAME 0.289, merged 2026-07-31)
+#   naomi       Flycast (Naomi, Naomi 2, Naomi GD-ROM, System SP)
+#   atomiswave  Flycast
+#
+# model3 (Supermodel) is in the image's table already.
+#
+# RomM picks a station by the ROM's platform slug. Its folder aliases would fold mame/,
+# naomi/ and atomiswave/ into `arcade`, which is the browser player's FinalBurn Neo
+# library, so RomM's config.yml binds each folder to a slug of its own (system.platforms),
+# and those slugs need entries here.
+#
+# The games are laid out so no BIOS has to be seeded:
+#   - every zip is self-contained: parent, BIOS and device ROMs merged in. MAME, Flycast
+#     and Supermodel all find ROMs by CRC (MAME's emu_file, Flycast's OpenFileByCrc,
+#     Supermodel's files_by_crc);
+#   - a game with a CHD is a folder, <set>/<set>.zip beside <set>/<set>/<disk>.chd,
+#     which is where MAME (rompath = the content's folder) and Flycast (GD-ROMs:
+#     <content folder>/<zip name>/<gdrom>.chd) look.
+# The broker boots MAME and Supermodel from the library, never from its ROM cache
+# (_ROMSET_CORE_PREFIXES), and ROM_CACHE_ENABLED is off here anyway.
+#
+# Core options are pinned, not seeded, because the broker rewrites its core options file
+# at every launch (see 49-retroarch-upscale): MAME's light-gun mode is on, so the mouse
+# aims in gun games (default "none"); Naomi/Atomiswave render at 1440x1080 like dc.
+#
+# MAME's samples (sound effects some 1970s-80s games are silent without) are read from
+# <system>/mame/samples; that folder is linked to the library's extras/mame/samples.
+#
+# An entry the image's table already has is left as it is, with a log line. If the table
+# can't be read or doesn't parse, it's left as it is.
+# Optional $1: the table to patch, $2: the RetroArch system dir (for testing on copies).
+
+/lsiopy/bin/python3 -I - "${1:-/lsiopy/lib/python3.14/site-packages/webstation_broker/emulators/retroarch_platforms.json}" <<'PY'
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+TAG = "[arcade-platforms]"
+ENTRIES = {
+    "mame": {
+        "core": "mame",
+        "library_name": "MAME",
+        "save_ram": False,
+        "extensions": [".zip"],
+        "core_options": {"mame_lightgun_mode": "lightgun"},
+    },
+    "naomi": {
+        "core": "flycast",
+        "library_name": "Flycast",
+        "save_ram": False,
+        "extensions": [".zip"],
+        "core_options": {"reicast_internal_resolution": "1440x1080"},
+    },
+    "atomiswave": {
+        "core": "flycast",
+        "library_name": "Flycast",
+        "save_ram": False,
+        "extensions": [".zip"],
+        "core_options": {"reicast_internal_resolution": "1440x1080"},
+    },
+}
+table = Path(sys.argv[1])
+try:
+    text = table.read_text(encoding="utf-8")
+    platforms = json.loads(text)
+    if not isinstance(platforms, dict):
+        raise ValueError("not a JSON object")
+except (OSError, ValueError) as exc:
+    print(f"{TAG} cannot use {table}: {exc}; broker left as it is")
+    raise SystemExit(0)
+
+added = []
+for slug, entry in ENTRIES.items():
+    have = platforms.get(slug)
+    if have is None:
+        platforms[slug] = entry
+        added.append(slug)
+    elif have != entry:
+        print(f"{TAG} {slug}: the image's table has its own entry (core {have.get('core')!r}); left as it is")
+
+if not added:
+    print(f"{TAG} already present")
+    raise SystemExit(0)
+mode = os.stat(table).st_mode & 0o777
+fd, tmp = tempfile.mkstemp(dir=table.parent, prefix=table.name + ".", suffix=".tmp")
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(platforms, f, indent=2)
+        f.write("\n")
+    json.loads(Path(tmp).read_text(encoding="utf-8"))
+    os.chmod(tmp, mode)
+    os.replace(tmp, table)
+except (OSError, ValueError) as exc:
+    Path(tmp).unlink(missing_ok=True)
+    print(f"{TAG} could not write {table}: {exc}; broker left as it is")
+    raise SystemExit(0)
+print(f"{TAG} added: " + ", ".join(added))
+PY
+
+# MAME samples: <system>/mame/samples -> the library's extras (read-only is enough).
+system="${2:-/config/.config/retroarch/system}"
+samples=/romm/library/extras/mame/samples
+link="$system/mame/samples"
+if [[ -L $link || -e $link ]]; then
+  echo "[arcade-platforms] $link exists; left as it is"
+else
+  s6-setuidgid abc mkdir -p "$system/mame" && s6-setuidgid abc ln -s "$samples" "$link" \
+    && echo "[arcade-platforms] linked $link -> $samples"
+fi
+exit 0
