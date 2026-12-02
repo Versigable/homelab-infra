@@ -154,7 +154,8 @@
 
     # Pull only: the main PBS has no credential for this one, so it can't delete anything here.
     # remove-vanished stays false, so a backup pruned (or deleted) on the main PBS stays here
-    # until this datastore's own prune job removes it.
+    # until this datastore's own prune job removes it. PBS reports rate-in with a space
+    # ("60 MiB" for "60MiB"), so the comparison ignores spaces; otherwise every run updates.
     - name: Sync job
       ansible.builtin.command:
         argv: >-
@@ -179,7 +180,7 @@
           not exists
           or current.schedule | default('') != item.schedule
           or current['remote-store'] | default('') != item.remote_store
-          or current['rate-in'] | default('') != item.rate_in
+          or current['rate-in'] | default('') | replace(' ', '') != item.rate_in | replace(' ', '')
           or current['max-depth'] | default(none) != item.max_depth | default(none)
           or (current['group-filter'] | default([]) | sort) != (filters | sort)
       changed_when: true
