@@ -34,6 +34,23 @@
       "groupSlug": "monthly-containers"
     },
     {
+      "description": "GitLab: its own MR, never in the monthly batch. hosts/gitlab/compose/gitlab.yml is a tracking copy (no deploy job); the upgrade is done by hand on LXC 102 through GitLab's required upgrade stops, backup first. Majors still wait on the dashboard.",
+      "matchPackageNames": [
+        "gitlab/gitlab-ce"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pinDigest"
+      ],
+      "groupName": "gitlab",
+      "addLabels": [
+        "careful",
+        "manual-deploy"
+      ]
+    },
+    {
       "description": "linuxserver tags are <app version>-ls<build> (qBittorrent adds _v<libtorrent>; the -ls part is required, which also keeps out old tags like 20.04.1). Docker versioning reads -lsNNN as a compatibility suffix and never offers an update (or skips qBittorrent's tag outright), so parse them.",
       "matchDatasources": [
         "docker"
