@@ -1,0 +1,101 @@
+# ============================================================
+# GitLab (LXC 102 on phoenix) — TRACKING COPY, not deployed by CI.
+#
+# What runs is /home/gitlab/gitlab-hub/compose/docker-compose.yml on LXC 102 (.env with
+# the Authentik secret sits next to it, not in git). This copy exists so Renovate can
+# see the GitLab version: GitLab can't deploy itself from its own pipeline, and an
+# upgrade must step through GitLab's required stops (gitlab.com upgrade path tool) with
+# a backup first. So: Renovate opens the MR, a human merges it as the plan of record,
+# and the upgrade is done by hand on LXC 102, copying this file there. Keep the two
+# identical. Pinned (version@digest) 2026-12-02 to the image that was running; it was
+# `latest`, which never re-pulled (18.8.0 since 2026-01).
+# ============================================================
+services:
+  gitlab:
+    image: gitlab/gitlab-ce:18.8.0-ce.0@sha256:6326769bb00cc63fbe443c97868ab4e7ad092571842b9e3b8d9af5f8630c6de3
+    container_name: gitlab
+    hostname: ${GITLAB_HOSTNAME}
+    restart: unless-stopped
+    shm_size: "256m"
+    ports:
+      # We’ll put Traefik in front; expose only to LAN or keep bind-local if desired
+      - "8081:80"
+      # Container Registry
+      - "5000:5000"
+      # If you want SSH internally later, you can map it:
+      - "2222:22"
+    environment:
+      GITLAB_OMNIBUS_CONFIG: |
+        external_url "https://${GITLAB_HOSTNAME}";
+        gitlab_rails['time_zone'] = 'America/Denver';
+
+        registry_external_url "https://registry.ninjaprivacy.org";
+        gitlab_rails['registry_enabled'] = true;
+
+        # Registry app listens on plain HTTP inside the container
+        registry['enable'] = true;
+        registry['registry_http_addr'] = "0.0.0.0:5000";
+
+        # Don't let GitLab's bundled nginx try to serve registry HTTPS (Traefik does that)
+        registry_nginx['enable'] = false;
+
+        # Trust Traefik / Cloudflared as proxy layers
+        nginx['listen_port'] = 80;
+        nginx['listen_https'] = false;
+        nginx['proxy_set_headers'] = {
+          "X-Forwarded-Proto" => "https",
+          "X-Forwarded-Ssl" => "on"
+        };
+
+        # Optional extra config string from .env if you want
+        ${GITLAB_OMNIBUS_CONFIG_EXTRA}
+
+        gitlab_workhorse['listen_network'] = "tcp"
+        gitlab_workhorse['listen_addr'] = "127.0.0.1:8181"
+
+        # --- Lock down signups immediately ---
+        gitlab_rails['gitlab_signup_enabled'] = false
+
+        # --- OmniAuth / OIDC ---
+        gitlab_rails['omniauth_enabled'] = true
+        gitlab_rails['omniauth_allow_single_sign_on'] = ['openid_connect']
+        gitlab_rails['omniauth_sync_email_from_provider'] = 'openid_connect'
+        gitlab_rails['omniauth_sync_profile_from_provider'] = ['openid_connect']
+        gitlab_rails['omniauth_auto_sign_in_with_provider'] = 'openid_connect'
+
+        # If you want new users to require admin approval, set true:
+        # gitlab_rails['omniauth_block_auto_created_users'] = true
+
+        gitlab_rails['omniauth_providers'] = [
+          {
+            name: "openid_connect",
+            label: "Authentik",
+            groups_attribute: "groups",
+            admin_groups: ["Hokagis"],
+            
+            args: {
+              scope: ["openid","profile","email"],
+              response_type: "code",
+              issuer: "${AUTHENTIK_ISSUER}",
+              discovery: true,
+              client_auth_method: "basic",
+              uid_field: "preferred_username",
+              send_scope_to_token_endpoint: true,
+              client_options: {
+                identifier: "${AUTHENTIK_ID}",
+                secret: "${AUTHENTIK_SECRET}",
+                redirect_uri: "https://gitlab.ninjaprivacy.org/users/auth/openid_connect/callback"
+              }
+            }
+          }
+        ]
+
+    volumes:
+      - ../config:/etc/gitlab
+      - ../logs:/var/log/gitlab
+      - ../data:/var/opt/gitlab
+    healthcheck:
+      test: ["CMD", "bash", "-lc", "curl -fsS http://localhost/-/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 10
