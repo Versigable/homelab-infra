@@ -99,7 +99,9 @@ services:
   # Scrape pattern: prometheus targets the PVE node IPs and uses
   # ?target=<ip> param; pve-exporter queries that node's API and translates.
   pve-exporter:
-    image: prompve/prometheus-pve-exporter:3.12.0
+    image: prompve/prometheus-pve-exporter:3  # tier 1: updated in the Tuesday window (5-Decisions/2026-12-02_container-update-tiers)
+    pull_policy: missing
+    labels: {lab.update-tier: "1"}
     container_name: pve-exporter
     restart: unless-stopped
     environment:
@@ -229,7 +231,9 @@ services:
   # pushgateway.env.sops. Persistence keeps the last push across restarts;
   # push_time_seconds still ages, so StormHomeAssistantSilent keeps working.
   pushgateway:
-    image: prom/pushgateway:v1.11.5
+    image: prom/pushgateway:v1  # tier 1: updated in the Tuesday window (5-Decisions/2026-12-02_container-update-tiers)
+    pull_policy: missing
+    labels: {lab.update-tier: "1"}
     container_name: pushgateway
     restart: unless-stopped
     user: "65534:65534"

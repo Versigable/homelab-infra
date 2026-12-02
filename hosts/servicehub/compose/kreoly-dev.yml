@@ -14,7 +14,9 @@ name: kreoly-dev
 
 services:
   kreoly-db:
-    image: postgres:15-alpine
+    image: postgres:15-alpine  # tier 1: updated in the Tuesday window (5-Decisions/2026-12-02_container-update-tiers)
+    pull_policy: missing
+    labels: {lab.update-tier: "1"}
     container_name: kreoly-db
     restart: unless-stopped
     environment:
@@ -41,7 +43,9 @@ services:
         max-file: "3"
 
   kreoly-redis:
-    image: redis:7-alpine
+    image: redis:7-alpine  # tier 1: updated in the Tuesday window (5-Decisions/2026-12-02_container-update-tiers)
+    pull_policy: missing
+    labels: {lab.update-tier: "1"}
     container_name: kreoly-redis
     restart: unless-stopped
     command: ["redis-server", "--save", "60", "1", "--appendonly", "no"]

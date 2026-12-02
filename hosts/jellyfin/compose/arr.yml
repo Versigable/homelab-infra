@@ -11,7 +11,8 @@
 #
 # One exception (2026-12-02, Firekube): flaresolverr floats on :latest. It keeps no
 # data, old versions stop solving Cloudflare's checks on their own, and it comes
-# from ghcr.io, so it adds no Docker Hub pulls. It moves on the next arr deploy.
+# from ghcr.io, so it adds no Docker Hub pulls. It is tier 1 (pull_policy: missing): deploys
+# don't pull it; the Tuesday update window does (5-Decisions/2026-12-02_container-update-tiers).
 name: arr-hub
 
 services:
@@ -381,7 +382,9 @@ services:
     restart: unless-stopped
 
   flaresolverr:
-    image: ghcr.io/flaresolverr/flaresolverr:latest   # floats on purpose, see the note at the top
+    image: ghcr.io/flaresolverr/flaresolverr:latest  # tier 1: updated in the Tuesday window (5-Decisions/2026-12-02_container-update-tiers)
+    pull_policy: missing
+    labels: {lab.update-tier: "1"}
     container_name: flaresolverr
     environment:
       - LOG_LEVEL=info

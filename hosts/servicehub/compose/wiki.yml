@@ -3,7 +3,9 @@ name: wiki
 services:
   # Kannis test 3!
   db:
-    image: postgres:15-alpine
+    image: postgres:15-alpine  # tier 1: updated in the Tuesday window (5-Decisions/2026-12-02_container-update-tiers)
+    pull_policy: missing
+    labels: {lab.update-tier: "1"}
     environment:
       POSTGRES_DB: wiki
       POSTGRES_USER: wikijs
