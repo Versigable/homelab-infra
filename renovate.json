@@ -34,7 +34,7 @@
       "groupSlug": "monthly-containers"
     },
     {
-      "description": "linuxserver tags are <app version>-ls<build> (qBittorrent adds _v<libtorrent>). Docker versioning reads -lsNNN as a compatibility suffix and never offers an update (or skips qBittorrent's tag outright), so parse them.",
+      "description": "linuxserver tags are <app version>-ls<build> (qBittorrent adds _v<libtorrent>; the -ls part is required, which also keeps out old tags like 20.04.1). Docker versioning reads -lsNNN as a compatibility suffix and never offers an update (or skips qBittorrent's tag outright), so parse them.",
       "matchDatasources": [
         "docker"
       ],
@@ -43,7 +43,7 @@
         "/^ghcr\\.io/linuxserver//",
         "/^linuxserver//"
       ],
-      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)(?:\\.(?<build>\\d+))?(?:_v[\\d.]+)?(?:-ls(?<revision>\\d+))?$"
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)(?:\\.(?<build>\\d+))?(?:_v[\\d.]+)?-ls(?<revision>\\d+)$"
     },
     {
       "description": "searxng tags are <date>-<commit>; the commit part made every tag look incompatible. The year is the major, so January's first update waits on the dashboard.",
