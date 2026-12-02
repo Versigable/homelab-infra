@@ -3,7 +3,7 @@ name: wiki
 services:
   # Kannis test 3!
   db:
-    image: postgres:15-alpine
+    image: postgres:15-alpine@sha256:0a58464f336f8fcd62def41d7b1649dcb0a728ea78e7894f507be58c3d550091
     environment:
       POSTGRES_DB: wiki
       POSTGRES_USER: wikijs
@@ -14,7 +14,7 @@ services:
     networks: [wiki-net1]
 
   wiki:
-    image: ghcr.io/requarks/wiki:2
+    image: ghcr.io/requarks/wiki:2@sha256:68f0d1848261ae76492ba358e30a96a76fed5d97a3fff381656082bf90f70d7e
     depends_on: [db]
     environment:
       DB_TYPE: postgres

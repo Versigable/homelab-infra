@@ -11,7 +11,7 @@ name: couchdb
 
 services:
   couchdb:
-    image: couchdb:3
+    image: couchdb:3@sha256:d55f35ffc020ca4c615fccfddd4f893d11f957593b12b33fce5e7b0840366ccd
     container_name: couchdb
     restart: unless-stopped
     user: "5984:5984"

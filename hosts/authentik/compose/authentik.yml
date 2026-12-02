@@ -3,7 +3,7 @@ version: '3.8'
 # Kannis test!
 services:
   postgresql:
-    image: postgres:15-alpine
+    image: postgres:15-alpine@sha256:e18480a22d6e48f4d816a6696769b1ec09ac73a824c5649e49c7d8b684913f3d
     restart: unless-stopped
     volumes:
       - ../data/postgresql:/var/lib/postgresql/data
@@ -13,7 +13,7 @@ services:
       POSTGRES_DB: authentik
 
   redis:
-    image: redis:alpine
+    image: redis:alpine@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3
     restart: unless-stopped
     volumes:
       - ../data/redis:/data
