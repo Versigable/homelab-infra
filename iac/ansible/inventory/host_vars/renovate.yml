@@ -1,0 +1,5 @@
+# Renovate's runner (vault: 1-Projects/update-cadence). Docker runs the pinned Renovate image
+# once a week from CI (hosts/renovate/scripts/run.sh); nothing else lives here.
+# Root-only container options, applied on the node by pve_lxc_rootonly.
+# keyctl is for Docker inside the unprivileged container.
+lxc_features: nesting=1,keyctl=1

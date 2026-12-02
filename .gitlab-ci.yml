@@ -1,5 +1,11 @@
 stages:
   - deploy
+  - maintenance
+
+# Scheduled pipelines run only maintenance jobs (Renovate). Every deploy rule says
+# `$CI_PIPELINE_SOURCE != "schedule"` because `changes:` counts as true in a scheduled
+# pipeline: without it, the weekly schedule would redeploy every service and start every
+# stopped game server.
 
 # ============================================================
 # Traefik (single service — no split needed)
@@ -11,7 +17,7 @@ deploy-traefik:
   # ninjaprivacy_org replicas and the two tunnel B ones never all restart together.
   resource_group: edge-connectors
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
       changes:
         - hosts/traefik/**/*
   script:
@@ -31,7 +37,7 @@ deploy-wiki:
   variables:
     SERVICE_KEY: wiki
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
       changes:
         - hosts/servicehub/compose/wiki.yml
         - hosts/servicehub/secrets/wiki.env.sops
@@ -42,7 +48,7 @@ deploy-n8n:
   variables:
     SERVICE_KEY: n8n
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
       changes:
         - hosts/servicehub/compose/n8n.yml
         - hosts/servicehub/secrets/n8n.env.sops
@@ -62,7 +68,7 @@ deploy-authentik:
   variables:
     SERVICE_KEY: authentik
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
       changes:
         - hosts/authentik/compose/authentik.yml
         - hosts/authentik/secrets/authentik.env.sops
@@ -73,7 +79,7 @@ deploy-bitwarden:
   variables:
     SERVICE_KEY: bitwarden
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
       changes:
         - hosts/authentik/secrets/bitwarden.env.sops
         - hosts/authentik/scripts/deploy.sh
@@ -83,7 +89,7 @@ deploy-romm:
   variables:
     SERVICE_KEY: romm
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
       changes:
         - hosts/servicehub/compose/romm.yml
         - hosts/servicehub/secrets/romm.env.sops
@@ -94,7 +100,7 @@ deploy-browsergames:
   variables:
     SERVICE_KEY: browsergames
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
       changes:
         - hosts/servicehub/compose/browsergames.yml
         - hosts/servicehub/secrets/browsergames.env.sops
@@ -105,7 +111,7 @@ deploy-kreoly-dev:
   variables:
     SERVICE_KEY: kreoly-dev
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
       changes:
         - hosts/servicehub/compose/kreoly-dev.yml
         - hosts/servicehub/secrets/kreoly-dev.env.sops
@@ -120,7 +126,7 @@ deploy-homepage:
   variables:
     SERVICE_KEY: homepage
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
       changes:
         - hosts/servicehub/compose/homepage.yml
         - hosts/servicehub/secrets/homepage.env.sops
@@ -132,7 +138,7 @@ deploy-scorekeeper:
   variables:
     SERVICE_KEY: scorekeeper
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
       changes:
         - hosts/servicehub/compose/scorekeeper.yml
         - hosts/servicehub/secrets/scorekeeper.env.sops
@@ -154,7 +160,7 @@ deploy-minecraft:
   variables:
     GAME_KEY: minecraft
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
       changes:
         - hosts/gaminghub/compose/minecraft.yml
         - hosts/gaminghub/secrets/minecraft.env.sops
@@ -165,7 +171,7 @@ deploy-valheim:
   variables:
     GAME_KEY: valheim
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
       changes:
         - hosts/gaminghub/compose/valheim.yml
         - hosts/gaminghub/secrets/valheim.env.sops
@@ -176,7 +182,7 @@ deploy-rust:
   variables:
     GAME_KEY: rust
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
       changes:
         - hosts/gaminghub/compose/rust.yml
         - hosts/gaminghub/secrets/rust.env.sops
@@ -187,7 +193,7 @@ deploy-astroneer:
   variables:
     GAME_KEY: astroneer
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
       changes:
         - hosts/gaminghub/compose/astroneer.yml
         - hosts/gaminghub/secrets/astroneer.env.sops
@@ -198,7 +204,7 @@ deploy-ark-island:
   variables:
     GAME_KEY: ark-island
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
       changes:
         - hosts/gaminghub/compose/ark-island.yml
         - hosts/gaminghub/secrets/ark-island.env.sops
@@ -217,7 +223,7 @@ deploy-ark-ragnarok:
   variables:
     GAME_KEY: ark-ragnarok
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
       when: manual
       allow_failure: true
 
@@ -234,7 +240,7 @@ deploy-ark-fjordur:
   variables:
     GAME_KEY: ark-fjordur
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
       when: manual
       allow_failure: true
 
@@ -243,7 +249,7 @@ deploy-ark-lostisland:
   variables:
     GAME_KEY: ark-lostisland
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
       changes:
         - hosts/gaminghub/compose/ark-lostisland.yml
         - hosts/gaminghub/secrets/ark-lostisland.env.sops
@@ -254,7 +260,7 @@ deploy-sotf:
   variables:
     GAME_KEY: sotf
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
       changes:
         - hosts/gaminghub/compose/sotf.yml
         - hosts/gaminghub/secrets/sotf.env.sops
@@ -265,7 +271,7 @@ deploy-palworld:
   variables:
     GAME_KEY: palworld
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
       changes:
         - hosts/gaminghub/compose/palworld.yml
         - hosts/gaminghub/secrets/palworld.env.sops
@@ -276,7 +282,7 @@ deploy-satisfactory:
   variables:
     GAME_KEY: satisfactory
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
       changes:
         - hosts/gaminghub/compose/satisfactory.yml
         - hosts/gaminghub/secrets/satisfactory.env.sops
@@ -287,7 +293,7 @@ deploy-windrose:
   variables:
     GAME_KEY: windrose
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
       changes:
         - hosts/gaminghub/compose/windrose.yml
         - hosts/gaminghub/secrets/windrose.env.sops
@@ -308,7 +314,7 @@ deploy-arr:
   variables:
     STACK_KEY: arr
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
       changes:
         - hosts/jellyfin/compose/arr.yml
         - hosts/jellyfin/secrets/arr.env.sops
@@ -319,7 +325,7 @@ deploy-jellyfin:
   variables:
     STACK_KEY: jellyfin
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
       changes:
         - hosts/jellyfin/compose/jellyfin.yml
         - hosts/jellyfin/scripts/deploy.sh
@@ -332,7 +338,7 @@ deploy-webstation:
   script:
     - bash hosts/jellyfin/scripts/deploy-webstation.sh
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
       changes:
         - hosts/jellyfin/compose/webstation.yml
         - hosts/jellyfin/secrets/webstation.env.sops
@@ -347,7 +353,7 @@ deploy-exporters:
   script:
     - bash hosts/jellyfin/scripts/deploy-exporters.sh
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
       changes:
         - hosts/jellyfin/compose/exporters.yml
         - hosts/jellyfin/scripts/deploy-exporters.sh
@@ -366,7 +372,7 @@ deploy-monitoring:
   variables:
     SERVICE_KEY: monitoring
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
       changes:
         - hosts/monitoring/compose/monitoring.yml
         - hosts/monitoring/config/**/*
@@ -383,7 +389,7 @@ deploy-nextcloud:
   # (tag "nextcloud") were retired, 2026-10-28.
   tags: ["nextcloud-vm"]
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
       changes:
         - hosts/nextcloud/**/*
   script:
@@ -408,7 +414,7 @@ deploy-home-assistant-wolverine:
   variables:
     HA_INSTANCE: wolverine
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
       changes:
         - hosts/home-assistant/compose/**/*
         - hosts/home-assistant/config/**/*
@@ -425,7 +431,7 @@ deploy-navidrome:
   script:
     - bash hosts/navidrome/scripts/deploy.sh
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
       changes:
         - hosts/navidrome/**/*
 
@@ -438,7 +444,7 @@ deploy-audiobookshelf:
   script:
     - bash hosts/audiobookshelf/scripts/deploy.sh
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
       changes:
         - hosts/audiobookshelf/**/*
 
@@ -454,7 +460,7 @@ deploy-wolverine-games-enshrouded:
   script:
     - bash hosts/wolverine-games/scripts/deploy.sh enshrouded
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
       changes:
         - hosts/wolverine-games/compose/enshrouded.yml
         - hosts/wolverine-games/scripts/**/*
@@ -472,7 +478,7 @@ deploy-wolverine-games-enshrouded:
 deploy-ente:
   extends: .ente-deploy
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
       changes:
         - hosts/ente/**/*
 
@@ -620,7 +626,7 @@ iac-studio-all:
   variables:
     IAC_STUDIO_LIMIT: "studio_gw:studio_private"
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
       when: manual
       allow_failure: true
 
@@ -636,7 +642,7 @@ iac-studio-all:
   script:
     - bash hosts/cf-tunnel/scripts/deploy.sh
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
       changes:
         - hosts/cf-tunnel/**/*
 
@@ -666,7 +672,7 @@ secret-scan:
   stage: .post
   tags: ["navidrome"]
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
   variables:
     GITLEAKS_VERSION: "8.30.1"
     GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
@@ -689,3 +695,16 @@ secret-scan:
       fi
       echo "scanning $range"
       "$d/gitleaks" git --redact --no-banner --config .gitleaks.toml --log-opts="$range" .
+
+# ============================================================
+# Renovate (LXC 122 on phoenix, built by iac/): weekly image-update MRs
+# Pipeline schedule on main, Mondays 03:00 America/Denver, so merges can land before the
+# Tuesday window. RENOVATE_TOKEN is a masked, protected CI variable.
+# ============================================================
+renovate:
+  stage: maintenance
+  tags: ["renovate"]
+  script:
+    - bash hosts/renovate/scripts/run.sh
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_BRANCH == "main"'
