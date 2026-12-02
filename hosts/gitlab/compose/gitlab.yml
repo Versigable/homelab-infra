@@ -56,6 +56,16 @@ services:
         # --- Lock down signups immediately ---
         gitlab_rails['gitlab_signup_enabled'] = false
 
+        # --- No email (2026-12-02) ---
+        # No mail server was ever set up: every notification failed on the missing
+        # /usr/sbin/sendmail (370 dead Sidekiq jobs since 2026-09). Pipeline failures go to
+        # ntfy (project integration); expiring tokens alert from gitlab-lab-checks
+        # (hosts/gitlab/host).
+        gitlab_rails['gitlab_email_enabled'] = false
+
+        # --- Prometheus (wolverine LXC 302, 10.1.0.5) may read /-/metrics, /-/readiness ---
+        gitlab_rails['monitoring_whitelist'] = ['127.0.0.0/8', '::1/128', '10.1.0.5/32']
+
         # --- OmniAuth / OIDC ---
         gitlab_rails['omniauth_enabled'] = true
         gitlab_rails['omniauth_allow_single_sign_on'] = ['openid_connect']
