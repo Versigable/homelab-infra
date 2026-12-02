@@ -18,8 +18,9 @@ pbs_server_datastore:
   path: /mnt/datastore/offsite
   gc_schedule: "sat 06:00"
   verify_schedule: "sun 06:00"
-  # The retention proposed in the project; a human still has to confirm it (tasks, Phase 0).
-  prune: {schedule: "08:00", keep_daily: 7, keep_weekly: 4, keep_monthly: 6}
+  # Same retention as the main PBS and the vzdump job (Firekube, 2026-12-01): 14 daily,
+  # 8 weekly, 12 monthly. Also covers namespace `wolverine` (its vzdump job is keep-all).
+  prune: {schedule: "08:00", keep_daily: 14, keep_weekly: 8, keep_monthly: 12}
 
 # Pull from the main PBS through the remote `xmansion`, which is made by hand (runbook §1);
 # the role skips the job until that remote exists. wolverine's own guests are left out: their
