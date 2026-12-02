@@ -14,13 +14,15 @@ route:
     - receiver: ntfy-urgent
       matchers: ['severity="critical"']
       continue: true
-    # wolverine's update alerts go only to MetaVersig (Firekube 2026-11-30):
-    # he updates and reboots wolverine by hand, so they're his to act on.
-    # Weekly, like the other update alerts, and no `continue`, so they skip
-    # Firekube's email and Discord.
+    # wolverine's update alerts also go to MetaVersig by email: finishing them
+    # means rebooting the node, which takes his router (pfSense VM 300) down, and
+    # router downtime needs his approval. wolverine is otherwise shared like any
+    # lab node (Firekube 2026-12-02), so `continue` sends them on to Firekube's
+    # email and Discord as well. Weekly, like the other update alerts.
     - receiver: email-metaversig
       matchers: ['service="updates"', 'instance="wolverine"']
       repeat_interval: 168h
+      continue: true
     # Updates-overdue alerts (service="updates") stay firing until a window
     # runs, so they repeat weekly, by email and in Discord (Firekube
     # 2026-11-30). They match here first and stop, so the routes below don't
