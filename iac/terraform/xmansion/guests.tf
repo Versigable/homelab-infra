@@ -9,20 +9,8 @@ locals {
   # tags: Proxmox tags ("iac" is always added); applied by Ansible, see modules/lxc.
   lxc_guests = {
     # 110 was Nextcloud's LXC, retired 2026-10-28 after the move to VM 116 (nextcloud-vm).
-    # No USB or Bluetooth passthrough: the Zigbee radio is on the network, so this
-    # guest can move between nodes. Not on rogue, which hosts the studio cells.
-    "home-assistant" = {
-      vmid        = 112
-      node        = "phoenix"
-      ip          = "10.0.1.12"
-      cores       = 2
-      memory      = 4096
-      swap        = 1024
-      disk        = 32
-      tags        = ["home-assistant"]
-      groups      = ["docker_hosts", "home_assistant"]
-      description = "Home Assistant (Container) + Mosquitto + Zigbee2MQTT. App: homelab-infra hosts/home-assistant (GitOps). Vault: 1-Projects/home-assistant."
-    }
+    # 112 was the X-Mansion Home Assistant LXC, retired 2026-12-01 (Firekube's real
+    # HA runs on storm). Final backup: PBS ct/112/2026-12-02T04:19:22Z (protected).
     # On phoenix, next to TrueNAS, so the music never leaves the host. 111 is reserved
     # for mail-relay; 114 keeps the VMID matching the last octet.
     navidrome = {
@@ -115,6 +103,8 @@ locals {
   # Every Terraform-managed VM on X-Mansion, cloned from the cloud-init template
   # (var.vm_template_vmids, one per node, built by pve-templates.yml). Same fields as lxc_guests, minus swap.
   # Guests that write to TrueNAS over NFS are VMs (vault: 5-Decisions/2026-10-23_nextcloud-vm-instead-of-lxc).
+  # memory_min (optional): balloon floor in MiB, so phoenix can reclaim RAM the guest isn't
+  # using; without it the VM keeps everything it has ever touched.
   vm_guests = {
     # Replaces LXC 110 (vault: 1-Projects/nextcloud/notes/vm-migration-plan). Mounts the
     # TrueNAS nextcloud share itself; phoenix never mounts it once the cutover is done.
@@ -124,6 +114,8 @@ locals {
       ip          = "10.0.1.16"
       cores       = 4
       memory      = 6144
+      # Balloon floor (2026-12-01): ~0.9 GiB used in the guest, Collabora spikes when editing.
+      memory_min  = 3072
       disk        = 40
       tags        = ["nextcloud"]
       groups      = ["docker_hosts", "nextcloud_hosts"]
@@ -138,6 +130,8 @@ locals {
       ip          = "10.0.1.15"
       cores       = 2
       memory      = 4096
+      # Balloon floor (2026-12-01): ~0.6 GiB used in the guest.
+      memory_min  = 2048
       disk        = 24
       tags        = ["ente"]
       groups      = ["docker_hosts", "ente"]
@@ -177,6 +171,7 @@ module "vm" {
   description     = each.value.description
   cores           = each.value.cores
   memory          = each.value.memory
+  memory_min      = try(each.value.memory_min, 0)
   disk            = each.value.disk
   ip              = each.value.ip
   gateway         = var.gateway

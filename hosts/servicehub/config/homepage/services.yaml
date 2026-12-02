@@ -445,34 +445,6 @@
               query: max(pve_uptime_seconds{id="lxc/303"})
               format:
                 type: duration
-    - Home Assistant (X-Mansion):
-        icon: home-assistant.png
-        href: http://10.0.1.12:8123
-        description: Firekube's house (LAN only)
-        siteMonitor: http://10.0.1.12:8123
-        widget:
-          type: prometheusmetric
-          url: http://10.1.0.5:9090
-          refreshInterval: 30000
-          metrics:
-            - label: CPU
-              query: max(pve_cpu_usage_ratio{id="lxc/112"})
-              format:
-                type: percent
-                scale: 100
-                options:
-                  maximumFractionDigits: 0
-            - label: RAM
-              query: max(pve_memory_usage_bytes{id="lxc/112"}) / max(pve_memory_size_bytes{id="lxc/112"})
-              format:
-                type: percent
-                scale: 100
-                options:
-                  maximumFractionDigits: 0
-            - label: Up
-              query: max(pve_uptime_seconds{id="lxc/112"})
-              format:
-                type: duration
 
 - Dev & Studio:
     - GitLab:
