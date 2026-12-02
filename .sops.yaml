@@ -51,9 +51,6 @@ creation_rules:
   # encrypted only to its own guest, so neither house can read the other's. Both guests
   # are built by iac/. Same as Nextcloud: after a rebuild, update that house's key and
   # re-encrypt its file from the operator copies. A new house needs its own rule here.
-  # X-Mansion (Firekube's house): LXC 112 on phoenix.
-  - path_regex: ^hosts/home-assistant/secrets/xmansion\.env\.sops$
-    age: ["age1sdmvge7wd0j823ex6ljp84r9cjnyhcypvt0xy26mggpnlc3l0e4qfdfqj6"]
   # Wolverine (MetaVersig's house): LXC 303 on wolverine.
   - path_regex: ^hosts/home-assistant/secrets/wolverine\.env\.sops$
     age: ["age10ah95t9n3c8j2qxemymm5msd7r6l98q88r2lst000v3jef42ryas85vgfm"]

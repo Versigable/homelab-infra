@@ -399,20 +399,7 @@ deploy-nextcloud:
   script:
     - bash hosts/home-assistant/scripts/deploy.sh
 
-# X-Mansion (Firekube's house): LXC 112 on phoenix, runner 14.
-deploy-home-assistant:
-  extends: .home-assistant-deploy
-  tags: ["home-assistant"]
-  variables:
-    HA_INSTANCE: xmansion
-  rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
-      changes:
-        - hosts/home-assistant/compose/**/*
-        - hosts/home-assistant/config/**/*
-        - hosts/home-assistant/scripts/**/*
-        - hosts/home-assistant/instances/xmansion/**/*
-        - hosts/home-assistant/secrets/xmansion.env.sops
+# X-Mansion's instance (LXC 112 on phoenix, runner 14) was retired 2026-12-01.
 
 # Wolverine (MetaVersig's house): LXC 303 on wolverine, runner 20.
 deploy-home-assistant-wolverine:
