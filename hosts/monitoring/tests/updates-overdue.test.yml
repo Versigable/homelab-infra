@@ -72,3 +72,66 @@ tests:
       - eval_time: 14d1h
         alertname: RestartCheckStale
         exp_alerts: []
+
+  # Guest counts from pve_restart_check: ServiceHub's security updates wait 14
+  # days and fire; GamingHub's are taken on day 2, so its clock resets.
+  - interval: 1h
+    input_series:
+      - series: 'pve_guest_updates_pending{instance="rogue", kind="lxc", vmid="103", name="ServiceHub", class="security"}'
+        values: '2x400'
+      - series: 'pve_guest_updates_pending{instance="rogue", kind="lxc", vmid="109", name="GamingHub", class="security"}'
+        values: '2x50 0 2x349'
+    alert_rule_test:
+      - eval_time: 13d
+        alertname: GuestSecurityUpdatesOverdue
+        exp_alerts: []
+      - eval_time: 14d1h
+        alertname: GuestSecurityUpdatesOverdue
+        exp_alerts:
+          - exp_labels: {instance: rogue, kind: lxc, vmid: "103", name: ServiceHub, severity: warning, service: updates}
+            exp_annotations:
+              summary: "Security updates waiting 14+ days: ServiceHub (lxc 103 on rogue)"
+              description: |-
+                ServiceHub has had security updates waiting for 14+ days, though
+                unattended-upgrades should take them daily. Check
+                /var/log/unattended-upgrades/ in the guest.
+
+  # Other updates for 6 weeks.
+  - interval: 1h
+    input_series:
+      - series: 'pve_guest_updates_pending{instance="phoenix", kind="vm", vmid="100", name="Traefik", class="other"}'
+        values: '2x1020'
+    alert_rule_test:
+      - eval_time: 41d
+        alertname: GuestUpdatesOverdue
+        exp_alerts: []
+      - eval_time: 42d1h
+        alertname: GuestUpdatesOverdue
+        exp_alerts:
+          - exp_labels: {instance: phoenix, kind: vm, vmid: "100", name: Traefik, severity: warning, service: updates}
+            exp_annotations:
+              summary: "Updates waiting 6+ weeks: Traefik (vm 100 on phoenix)"
+              description: |-
+                Traefik has had updates waiting for 6+ weeks.
+                The Tuesday 04:30 run's guest pass should have taken them: check its logs on
+                wintermute (~/.local/state/update-window/).
+
+  # Held for a human 4 weeks.
+  - interval: 1h
+    input_series:
+      - series: 'pve_guest_updates_pending{instance="rogue", kind="lxc", vmid="109", name="GamingHub", class="held"}'
+        values: '5x700'
+    alert_rule_test:
+      - eval_time: 27d
+        alertname: GuestUpdatesHeldForHuman
+        exp_alerts: []
+      - eval_time: 28d1h
+        alertname: GuestUpdatesHeldForHuman
+        exp_alerts:
+          - exp_labels: {instance: rogue, kind: lxc, vmid: "109", name: GamingHub, severity: warning, service: updates}
+            exp_annotations:
+              summary: "Updates held for a human 4+ weeks: GamingHub (lxc 109 on rogue)"
+              description: |-
+                GamingHub has 5 package(s) the update window won't install on
+                its own (a major version of a third-party package, or NVIDIA/cloudflare-warp).
+                `update-window-guest check <alias> <vmid>` on wintermute lists them.

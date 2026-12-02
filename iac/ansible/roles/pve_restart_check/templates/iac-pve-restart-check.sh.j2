@@ -10,6 +10,13 @@
 #   libs:   a process still maps a library that an update deleted (node, LXCs, VMs)
 # pve_restart_check_guest_ok{vmid, name, kind} 0 when a guest couldn't be checked (no guest
 # agent, not Linux, or timed out), so a silent guest shows up instead of looking clean.
+# pve_guest_updates_pending{kind, vmid, name, class} apt packages a guest could upgrade, from
+# its own package lists (refreshed daily by APT::Periodic). Guests have no node_exporter, so
+# this is where their updates show up (the nodes have apt_upgrades_pending). class:
+#   security: from a -security origin
+#   other:    any other Debian/Ubuntu update, or a third-party one within its major version
+#   held:     waits for a human, as Wintermute's update window holds it: a third-party major
+#             (Docker 28 -> 29) or a package it never touches (NVIDIA, cloudflare-warp)
 set -u
 
 out_dir={{ pve_restart_check_textfile_dir }}
@@ -24,7 +31,19 @@ newest=$(cat /etc/kernel/proxmox-boot-pin 2>/dev/null)
 [ "$KERNEL_CHECK" = 1 ] && [ -n "$newest" ] && [ "$(uname -r)" != "$newest" ] && echo kernel
 [ -e /run/reboot-required ] && echo flag
 grep -s -l -E "\.so[.0-9]* \(deleted\)" /proc/[0-9]*/maps 2>/dev/null | head -1 | grep -q . && echo libs
+[ "$UPDATES_CHECK" = 1 ] && command -v apt-get >/dev/null \
+    && apt-get -s -o Debug::NoLocking=1 dist-upgrade 2>/dev/null | awk "$classify"
 true
+'
+# Counts what apt-get -s would upgrade, in the classes above. Prints "updates <security> <other> <held>".
+classify='
+function major(v) { sub(/^\[/, "", v); sub(/^\(/, "", v); sub(/^[0-9]+:/, "", v); match(v, /^[0-9]+/); return substr(v, 1, RLENGTH) }
+/^Inst [^ ]+ \[/ {
+    if ($2 ~ /nvidia|cloudflare-warp/ || ($0 !~ /Debian|Ubuntu/ && major($3) != major($4))) h++
+    else if ($0 ~ /-security/) s++
+    else o++
+}
+END { printf "updates %d %d %d\n", s, o, h }
 '
 
 emit() {  # kind vmid name reasons...
@@ -35,6 +54,18 @@ emit() {  # kind vmid name reasons...
     done
 }
 
+guest() {  # kind vmid name probe-output: restart reasons, then the "updates s o h" line
+    local kind=$1 vmid=$2 name=$3 out=$4 c n s o h
+    printf 'pve_restart_check_guest_ok{kind="%s",vmid="%s",name="%s"} 1\n' "${kind}" "${vmid}" "${name}"
+    # shellcheck disable=SC2046
+    emit "${kind}" "${vmid}" "${name}" $(grep -v '^updates ' <<<"${out}")
+    read -r _ s o h < <(grep '^updates ' <<<"${out}") || return 0
+    for c in security other held; do
+        case ${c} in security) n=${s} ;; other) n=${o} ;; held) n=${h} ;; esac
+        printf 'pve_guest_updates_pending{kind="%s",vmid="%s",name="%s",class="%s"} %s\n' "${kind}" "${vmid}" "${name}" "${c}" "${n}"
+    done
+}
+
 {
     echo '# HELP pve_restart_needed 1 when this node or guest needs a restart, per reason.'
     echo '# TYPE pve_restart_needed gauge'
@@ -42,27 +73,25 @@ emit() {  # kind vmid name reasons...
     echo '# TYPE pve_restart_check_guest_ok gauge'
     echo '# HELP pve_restart_check_last_run_timestamp_seconds When the check last finished.'
     echo '# TYPE pve_restart_check_last_run_timestamp_seconds gauge'
+    echo '# HELP pve_guest_updates_pending apt upgrades waiting in a guest, by class.'
+    echo '# TYPE pve_guest_updates_pending gauge'
 
     # shellcheck disable=SC2046
-    emit node "" "${node}" $(KERNEL_CHECK=1 sh -c "${probe}")
+    emit node "" "${node}" $(KERNEL_CHECK=1 UPDATES_CHECK=0 classify="${classify}" sh -c "${probe}")
 
     # Containers share the node's kernel, so only flag and libs apply to them.
     pct list 2>/dev/null | awk 'NR>1 && $2=="running" {print $1, $NF}' | while read -r id name; do
-        if reasons=$(timeout 30 pct exec "${id}" -- env KERNEL_CHECK=0 sh -c "${probe}" 2>/dev/null); then
-            printf 'pve_restart_check_guest_ok{kind="lxc",vmid="%s",name="%s"} 1\n' "${id}" "${name}"
-            # shellcheck disable=SC2086
-            emit lxc "${id}" "${name}" ${reasons}
+        if out=$(timeout 60 pct exec "${id}" -- env KERNEL_CHECK=0 UPDATES_CHECK=1 classify="${classify}" sh -c "${probe}" 2>/dev/null); then
+            guest lxc "${id}" "${name}" "${out}"
         else
             printf 'pve_restart_check_guest_ok{kind="lxc",vmid="%s",name="%s"} 0\n' "${id}" "${name}"
         fi
     done
 
     qm list 2>/dev/null | awk 'NR>1 && $3=="running" {print $1, $2}' | while read -r id name; do
-        if json=$(timeout 40 qm guest exec "${id}" --timeout 30 -- env KERNEL_CHECK=1 sh -c "${probe}" 2>/dev/null) \
-            && reasons=$(printf '%s' "${json}" | python3 -c 'import sys,json; d=json.load(sys.stdin); print(d.get("out-data",""), end=""); sys.exit(d.get("exitcode",1))'); then
-            printf 'pve_restart_check_guest_ok{kind="vm",vmid="%s",name="%s"} 1\n' "${id}" "${name}"
-            # shellcheck disable=SC2086
-            emit vm "${id}" "${name}" ${reasons}
+        if json=$(timeout 70 qm guest exec "${id}" --timeout 60 -- env KERNEL_CHECK=1 UPDATES_CHECK=1 classify="${classify}" sh -c "${probe}" 2>/dev/null) \
+            && out=$(printf '%s' "${json}" | python3 -c 'import sys,json; d=json.load(sys.stdin); print(d.get("out-data",""), end=""); sys.exit(d.get("exitcode",1))'); then
+            guest vm "${id}" "${name}" "${out}"
         else
             printf 'pve_restart_check_guest_ok{kind="vm",vmid="%s",name="%s"} 0\n' "${id}" "${name}"
         fi

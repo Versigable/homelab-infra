@@ -127,6 +127,7 @@ locals {
       disk        = 40
       tags        = ["nextcloud"]
       groups      = ["docker_hosts", "nextcloud_hosts"]
+      guest_agent = true
       description = "Nextcloud + Collabora (VM, replaces LXC 110). App: homelab-infra hosts/nextcloud (GitOps). Vault: 1-Projects/nextcloud."
     }
     # Ente Photos: every photo is written to TrueNAS (via Garage), so a VM that mounts its
@@ -140,6 +141,7 @@ locals {
       disk        = 24
       tags        = ["ente"]
       groups      = ["docker_hosts", "ente"]
+      guest_agent = true
       description = "Ente Photos (E2EE photos: museum, web, Postgres, Garage). App: homelab-infra hosts/ente (GitOps). Vault: 1-Projects/ente-photos."
     }
   }
@@ -180,4 +182,5 @@ module "vm" {
   gateway         = var.gateway
   dns_servers     = var.dns_servers
   ssh_public_keys = local.operator_keys
+  guest_agent     = try(each.value.guest_agent, false)
 }

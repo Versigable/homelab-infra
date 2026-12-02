@@ -18,3 +18,7 @@ pg_backup_jobs:
     database: nextcloud
     user: nextcloud
     dir: /home/nextcloud/nextcloud-hub/backups
+
+# Guest agent (Terraform guest_agent = true in xmansion/guests.tf): lets the update window
+# and pve_restart_check reach this VM. Live after the next cold boot.
+base_guest_agent: true

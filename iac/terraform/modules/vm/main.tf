@@ -28,11 +28,24 @@ resource "proxmox_virtual_environment_vm" "this" {
     datastore_id = var.datastore
   }
 
-  # No guest agent yet: Terraform would wait for it to report addresses, and the cloud image
-  # doesn't ship it. Turning it on later needs the package in the guest and a VM restart.
+  # Off by default: the cloud image doesn't ship qemu-guest-agent. With guest_agent on, the
+  # package comes from Ansible (base_guest_agent) and Terraform never waits for the agent to
+  # report addresses (the IP is static, var.ip), so a plan doesn't hang on a VM whose agent
+  # isn't up yet. The update window and pve_restart_check reach VMs through the agent.
   agent {
-    enabled = false
+    enabled = var.guest_agent
+    dynamic "wait_for_ip" {
+      for_each = var.guest_agent ? [1] : []
+      content {
+        disabled = true
+      }
+    }
   }
+
+  # Turning the agent on (or any change Proxmox can only apply at a cold boot) stays pending
+  # until the next planned restart, the Tuesday window, instead of rebooting the VM mid-apply.
+  # Changes that need the VM offline then fail the apply rather than reboot it.
+  reboot_after_update = !var.guest_agent
 
   cpu {
     cores = var.cores
