@@ -27,7 +27,7 @@ services:
   # Network alias `gluetun` is kept on purpose: Sonarr and Radarr address
   # qBittorrent as host "gluetun" port 8080.
   wg-proton:
-    image: alpine:3.20
+    image: alpine:3.24
     container_name: wg-proton
     cap_add:
       - NET_ADMIN
