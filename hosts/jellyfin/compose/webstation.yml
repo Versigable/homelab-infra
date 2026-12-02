@@ -145,8 +145,13 @@ x-webstation: &webstation
   shm_size: "1gb"
   # Memory cap so one runaway game can't starve the other two sessions or
   # Jellyfin (jf has 32 GiB since 2026-11-29: 16 -> 24 that morning, 24 -> 32 that
-  # evening, from GamingHub's halved cap; instance 3 overrides this to 10g for Switch,
-  # so the caps add up to 26g). 8g since the 32 GiB step, for PS3 (RPCS3) and Xbox 360
+  # evening, from GamingHub's halved cap). 10g on all three since 2026-12-02
+  # (MetaVersig), so every jf station can take the big Switch games: Tears of the
+  # Kingdom reached 7.65 GiB on the Forge 15 minutes in (6.35 GiB unreclaimable:
+  # Eden's own 3.2 plus 3.2 of guest RAM in shmem) and peaked at 5.24 GiB on jf 3 by
+  # its intro. The caps add up to 30g of jf's 32 GiB; in the 30 days before, no more
+  # than two stations were ever busy at once. Before that, instance 3 alone had 10g
+  # (2026-11-29) and 1 and 2 had 8g since the 32 GiB step, for PS3 (RPCS3) and Xbox 360
   # (Xenia: Halo 3 held 2.6 GiB at boot). A real xemu or Azahar session peaked at 1.86 GiB,
   # Selkies included, under the old 3g. Raised to 5g on 2026-11-28 for Wii U
   # (Cemu):
@@ -156,7 +161,7 @@ x-webstation: &webstation
   # The caps overcommit jf on purpose (MetaVersig's call). Heavy sessions on all
   # three at once are the case to watch. CPU is bounded by each instance's own
   # cpuset below (8 of jf's 16 vCPUs, overlapping) instead of a CFS quota.
-  mem_limit: 8g
+  mem_limit: 10g
   # If jf as a whole runs out, the kernel should kill a game, not Jellyfin,
   # qBittorrent or dockerd. Each container's own cap still applies first.
   oom_score_adj: 500
@@ -166,7 +171,7 @@ x-webstation: &webstation
   # xemu plus part of Selkies and labwc (2026-10-12), which came back from disk at
   # the next launch. Peak use is ~1.9 GiB with what was in swap, under the cap.
   # Keep equal to mem_limit.
-  memswap_limit: 8g
+  memswap_limit: 10g
   logging:
     driver: json-file
     options:
@@ -230,15 +235,13 @@ services:
     <<: *webstation
     container_name: romm-webstation-3
     cpuset: "8-15"
-    # Instance 3 is jf's Switch (Eden) station since 2026-11-29: RomM's switch pool is
-    # the Forge, then this one, so two Switch sessions can run at once. Eden needs more
-    # than the 5g above: Tears of the Kingdom reached 7.65 GiB on the Forge 15 minutes in
-    # (6.35 GiB unreclaimable: Eden's own 3.2 plus 3.2 of guest RAM in shmem) and peaked
-    # at 5.24 GiB here by its intro. Keys and firmware sit in this instance's /config.
-    # jf VM 108 went 16 -> 24 GiB for it (by hand on rogue, like the 16 GiB step), then
-    # 24 -> 32 GiB and 12 -> 16 vCPUs the same evening.
-    mem_limit: 10g
-    memswap_limit: 10g
+    # Instance 3 was jf's first Switch (Eden) station (2026-11-29) and the only one with
+    # 10g until 2026-12-02, when the shared cap above went to 10g, so its own override
+    # was dropped (same value, so this container isn't recreated). jf VM 108 went
+    # 16 -> 24 GiB for it (by hand on rogue, like the 16 GiB step), then 24 -> 32 GiB
+    # and 12 -> 16 vCPUs the same evening. Switch keys and firmware sit in each
+    # instance's /config; which games each station takes is RomM's live config.yml
+    # (game_pins and platform_pins).
     environment:
       <<: [*webstation-env, *webrtc-env]
       SUBFOLDER: /streaming-3/
