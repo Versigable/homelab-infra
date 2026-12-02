@@ -133,6 +133,19 @@ deploy-homepage:
         - hosts/servicehub/config/homepage/*
         - hosts/servicehub/scripts/deploy.sh
 
+deploy-couchdb:
+  # The vault's LiveSync backend. Had no job until 2026-12-02, so its compose changes
+  # were never applied (5-Decisions/2026-12-02_container-update-tiers).
+  extends: .servicehub-deploy
+  variables:
+    SERVICE_KEY: couchdb
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
+      changes:
+        - hosts/servicehub/compose/couchdb.yml
+        - hosts/servicehub/secrets/couchdb.env.sops
+        - hosts/servicehub/scripts/deploy.sh
+
 deploy-scorekeeper:
   extends: .servicehub-deploy
   variables:
