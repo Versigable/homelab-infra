@@ -62,7 +62,6 @@ services:
           printf '[Interface]\n'
           printf 'PrivateKey = %s\n' "$${WIREGUARD_PRIVATE_KEY}"
           printf 'Address = %s\n' "$${WIREGUARD_ADDRESSES}"
-          printf 'DNS = %s\n' "$${WIREGUARD_DNS}"
           printf 'Table = off\n\n'
           printf '[Peer]\n'
           printf 'PublicKey = %s\n' "$${WIREGUARD_PEER_PUBLIC_KEY}"
@@ -74,6 +73,9 @@ services:
 
         echo "[wg-proton] bringing up tun0 (kernel WG)"
         wg-quick up tun0
+        # DNS is set here, not with a DNS= line in tun0.conf: with DNS=, wg-quick
+        # calls resolvconf, which on alpine 3.24 fails ("signature mismatch") and
+        # makes wg-quick tear tun0 down again (2026-12-02, !368).
         echo "nameserver $${WIREGUARD_DNS}" > /etc/resolv.conf
         # ProtonVPN's gateway (DNS + NAT-PMP) must route via tun0, or natpmpc
         # hangs - this route is what made port forwarding work (MR !72).
