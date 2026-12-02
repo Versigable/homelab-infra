@@ -24,7 +24,7 @@ x-logging: &logging
 
 services:
   homeassistant:
-    image: ghcr.io/home-assistant/home-assistant:2026.10.2
+    image: ghcr.io/home-assistant/home-assistant:2026.11.3
     container_name: home-assistant
     restart: unless-stopped
     logging: *logging
@@ -40,7 +40,7 @@ services:
     cap_drop: [ALL]
 
   mosquitto:
-    image: eclipse-mosquitto:2.0.22
+    image: eclipse-mosquitto:2.0.23
     container_name: home-assistant-mosquitto
     restart: unless-stopped
     logging: *logging
@@ -56,7 +56,7 @@ services:
     cap_drop: [ALL]
 
   zigbee2mqtt:
-    image: koenkk/zigbee2mqtt:2.14.2
+    image: koenkk/zigbee2mqtt:2.14.4
     container_name: home-assistant-zigbee2mqtt
     profiles: [zigbee]
     restart: unless-stopped
@@ -127,7 +127,7 @@ services:
   # read-a-URL tool in front of it. web_url_read refuses private, loopback and link-local
   # addresses, including after redirects, so a URL planted in a web page can't reach the LAB.
   searxng:
-    image: searxng/searxng:2026.10.30-ffa88e3ba@sha256:f4aa660c54d062dedb268be84e821ea24e39f48c7a496af8dd02cc9eedb93847
+    image: searxng/searxng:2026.12.1-6438ff578@sha256:dbc1c8537d6f646625b3ac65df115ace2abf707cf2ff3dec19166cda32a8b32a
     container_name: home-assistant-searxng
     profiles: [web]
     restart: unless-stopped
@@ -145,7 +145,7 @@ services:
     cap_drop: [ALL]
 
   mcp-searxng:
-    image: isokoliuk/mcp-searxng:2.9.0@sha256:8f1dd92a9e2875cb4e8df7036785ec4c088b7600cefb611de472a352a3dcba60
+    image: isokoliuk/mcp-searxng:2.12.0@sha256:75b5e1d71b2659b6f170bf2ffee7567a68d7d9f16c7ed122b35c29b0f291f330
     container_name: home-assistant-mcp-searxng
     profiles: [web]
     restart: unless-stopped

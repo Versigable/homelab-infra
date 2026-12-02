@@ -8,7 +8,7 @@ x-logging: &logging
 
 services:
   prometheus:
-    image: prom/prometheus:v3.0.1
+    image: prom/prometheus:v3.16.0
     container_name: prometheus
     restart: unless-stopped
     user: "65534:65534"
@@ -34,7 +34,7 @@ services:
     logging: *logging
 
   alertmanager:
-    image: prom/alertmanager:v0.28.0
+    image: prom/alertmanager:v0.35.1
     container_name: alertmanager
     restart: unless-stopped
     user: "65534:65534"
@@ -54,7 +54,7 @@ services:
     logging: *logging
 
   grafana:
-    image: grafana/grafana:11.4.0
+    image: grafana/grafana:11.6.16
     container_name: grafana
     restart: unless-stopped
     user: "472:472"
@@ -99,7 +99,7 @@ services:
   # Scrape pattern: prometheus targets the PVE node IPs and uses
   # ?target=<ip> param; pve-exporter queries that node's API and translates.
   pve-exporter:
-    image: prompve/prometheus-pve-exporter:3.5.5
+    image: prompve/prometheus-pve-exporter:3.12.0
     container_name: pve-exporter
     restart: unless-stopped
     environment:
@@ -117,7 +117,7 @@ services:
   # deploy.sh restarts it after syncing, so a script edit takes effect.
   # Vault: 1-Projects/lab-activity-monitoring.
   lab-activity:
-    image: python:3.13.13-alpine3.23
+    image: python:3.15.2-alpine3.23
     container_name: lab-activity
     restart: unless-stopped
     user: "65534:65534"
@@ -146,7 +146,7 @@ services:
   # actively hit the /fail endpoint when they do not, so the alert fires
   # immediately rather than waiting out the grace period.
   heartbeat:
-    image: curlimages/curl:8.11.0
+    image: curlimages/curl:8.23.0
     container_name: heartbeat
     restart: unless-stopped
     environment:
@@ -187,7 +187,7 @@ services:
   # publishers (alertmanager over monitoring-net) don't send that header and
   # fall back to their own address.
   ntfy:
-    image: binwiederhier/ntfy:v2.28.0
+    image: binwiederhier/ntfy:v2.38.3
     container_name: ntfy
     restart: unless-stopped
     user: "65534:65534"
