@@ -9,8 +9,10 @@ set -euo pipefail
 # automerge) and opens or updates its MRs; a human merges. Bump the image here (Renovate
 # proposes that too).
 #
-# RENOVATE_TOKEN: masked, protected CI variable = `[token] GitLab · renovate-bot` (project
-# access token, Developer: can push branches and open MRs, can't merge to main).
+# RENOVATE_TOKEN: `[token] GitLab · renovate-bot` (project access token, Developer: can push
+# branches and open MRs, can't merge to main). Read from /etc/renovate/token on LXC 122
+# (root:gitlab-runner 0640, placed from Bitwarden; see hosts/renovate/README.md); a CI
+# variable of the same name, if one is ever set, wins.
 # GITHUB_COM_TOKEN (optional): read-only GitHub token, for release notes in the MRs.
 # ============================================================
 
@@ -25,7 +27,12 @@ if [[ "${RENOVATE_FORCE:-0}" != 1 ]] && (( 10#$(TZ=America/Denver date +%d) > 7 
   echo "[renovate] not the first Monday of the month: nothing to do"
   exit 0
 fi
-[[ -n "${RENOVATE_TOKEN:-}" ]] || die "RENOVATE_TOKEN is not set (CI variable, masked + protected)"
+TOKEN_FILE=/etc/renovate/token
+if [[ -z "${RENOVATE_TOKEN:-}" && -r "${TOKEN_FILE}" ]]; then
+  RENOVATE_TOKEN=$(<"${TOKEN_FILE}")
+  export RENOVATE_TOKEN
+fi
+[[ -n "${RENOVATE_TOKEN:-}" ]] || die "no token: ${TOKEN_FILE} missing (or set CI variable RENOVATE_TOKEN)"
 docker info >/dev/null 2>&1 || die "gitlab-runner must be in the docker group (role gitlab_runner on docker_hosts)"
 
 # Variables go in by name only (-e NAME), so the token never appears on a command line.
