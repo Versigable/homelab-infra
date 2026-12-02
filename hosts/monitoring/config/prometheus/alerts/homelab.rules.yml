@@ -50,6 +50,42 @@ groups:
             Filesystem {{ $labels.mountpoint }} on {{ $labels.instance }}
             is critically full ({{ $value | humanizePercentage }} available).
 
+      # LXC root disks (pve-exporter; VMs report 0 here without disk info). The
+      # node alerts above only see the hosts' own filesystems, so a guest filling
+      # up was silent: GitLab's logs grew to 36 GB and Authentik/Bitwarden (101)
+      # reached 93 % unnoticed (2026-12-02). Same thresholds as the host alerts.
+      # Both PVE nodes report the whole cluster, hence max by (id).
+      - alert: GuestDiskSpaceLow
+        expr: |-
+          max by (id) (pve_disk_usage_bytes{id=~"lxc/.*"} / pve_disk_size_bytes{id=~"lxc/.*"} > 0)
+            * on(id) group_left(name, node) max by (id, name, node) (pve_guest_info)
+          > 0.90
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.name }} ({{ $labels.id }}) root disk >90% full"
+          description: |-
+            {{ $labels.name }} ({{ $labels.id }} on {{ $labels.node }}) has used
+            {{ $value | humanizePercentage }} of its root disk. Usual causes: old
+            Docker images (`docker image prune`), logs that don't rotate, backups
+            kept on the guest.
+
+      - alert: GuestDiskSpaceCritical
+        expr: |-
+          max by (id) (pve_disk_usage_bytes{id=~"lxc/.*"} / pve_disk_size_bytes{id=~"lxc/.*"} > 0)
+            * on(id) group_left(name, node) max by (id, name, node) (pve_guest_info)
+          > 0.95
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.name }} ({{ $labels.id }}) root disk >95% full"
+          description: |-
+            {{ $labels.name }} ({{ $labels.id }} on {{ $labels.node }}) has used
+            {{ $value | humanizePercentage }} of its root disk. Databases and
+            Docker fail when it fills; free space now.
+
       # qBit's incomplete-download disk on jf (vault 1-Projects/qbit-local-incomplete).
       # A full disk puts torrents into qBit's error state, which Sonarr and Radarr
       # only show as a warning and never re-grab, so it needs a human well before
@@ -175,6 +211,27 @@ groups:
             First check on rogue: `qm status 108`. If it says running but the
             guest is dead, take a console screendump via `qm monitor 108`. A hung
             shutdown (nvidia-modeset errors) needs `qm stop 108 && qm start 108`.
+
+      # GitLab down stops every deploy, Renovate and the studio repos, and nothing
+      # else says so (its email is off and failed pipelines can't run). ScrapeTargetDown
+      # warns at 5 min; this pages (ntfy urgent) after 30 min.
+      - alert: GitLabDown
+        expr: |-
+          up{job="gitlab"} == 0
+            and on()
+          (sum(up{job="node", site="x-mansion"}) > 0)
+        for: 30m
+        labels:
+          severity: critical
+          service: gitlab
+        annotations:
+          summary: "GitLab unreachable for 30+ minutes"
+          description: |-
+            GitLab (LXC 102 on phoenix, 10.0.1.13:8081/-/metrics) has not answered
+            Prometheus for 30+ minutes while other X-Mansion hosts are up. Deploys,
+            Renovate and git pushes are stopped. On LXC 102: `docker ps` (is the
+            gitlab container healthy?), `docker exec gitlab gitlab-ctl status`, and
+            `docker logs --tail 100 gitlab`. Upgrades: hosts/gitlab/compose/gitlab.yml.
 
   # ============================================================
   # Backup freshness (pve-backup-metrics.py textfile exporter)

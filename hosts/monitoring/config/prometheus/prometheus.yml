@@ -100,6 +100,23 @@ scrape_configs:
   # cover the meaningful auth-flow signals. Revisit with a celery-exporter
   # sidecar if queue/task visibility becomes useful.
 
+  # GitLab (LXC 102): only its own /-/metrics, which answers 10.1.0.5 alone
+  # (gitlab_rails['monitoring_whitelist'], hosts/gitlab/compose/gitlab.yml). The
+  # endpoint has ~10k series; keep the few that show whether GitLab works. `up` is
+  # what GitLabDown alerts on. Tokens and logrotate are checked on LXC 102 itself
+  # (hosts/gitlab/host/gitlab-lab-checks), which posts straight to Alertmanager.
+  - job_name: 'gitlab'
+    metrics_path: /-/metrics
+    static_configs:
+      - targets: ['10.0.1.13:8081']
+        labels:
+          instance: gitlab
+          site: x-mansion
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'puma_(workers|running_workers|stale_workers)|gitlab_database_connection_pool_.*|gitlab_rails_boot_time_seconds'
+        action: keep
+
   - job_name: 'traefik'
     static_configs:
       - targets: ['10.0.2.5:8082']
