@@ -8,7 +8,7 @@ services:
   navidrome:
     # PINNED. Upgrade deliberately, in its own MR. ghcr.io, not Docker Hub,
     # whose anonymous pull limit already failed arr pipelines #222 and #226.
-    image: ghcr.io/navidrome/navidrome:0.64.2
+    image: ghcr.io/navidrome/navidrome:0.65.0
     container_name: navidrome
     # The navidrome service user from iac/ (role service_layout), which owns the
     # data dir. deploy.sh writes its uid and gid into .env.

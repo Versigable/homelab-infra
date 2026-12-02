@@ -71,7 +71,7 @@ services:
   cloudflared:
     # PINNED. Upgrade together with hosts/cf-tunnel (the two other replicas of this
     # tunnel), within a year of the latest release (Cloudflare's support window).
-    image: cloudflare/cloudflared:2026.11.1
+    image: cloudflare/cloudflared:2026.11.2
     container_name: ninjaprivacy_org
     restart: unless-stopped
     # --edge-ip-version 4: the default became auto in 2026.4.0, and this VM gets an IPv6
