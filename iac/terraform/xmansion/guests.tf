@@ -115,6 +115,8 @@ locals {
   # Every Terraform-managed VM on X-Mansion, cloned from the cloud-init template
   # (var.vm_template_vmids, one per node, built by pve-templates.yml). Same fields as lxc_guests, minus swap.
   # Guests that write to TrueNAS over NFS are VMs (vault: 5-Decisions/2026-10-23_nextcloud-vm-instead-of-lxc).
+  # memory_min (optional): balloon floor in MiB, so phoenix can reclaim RAM the guest isn't
+  # using; without it the VM keeps everything it has ever touched.
   vm_guests = {
     # Replaces LXC 110 (vault: 1-Projects/nextcloud/notes/vm-migration-plan). Mounts the
     # TrueNAS nextcloud share itself; phoenix never mounts it once the cutover is done.
@@ -124,6 +126,8 @@ locals {
       ip          = "10.0.1.16"
       cores       = 4
       memory      = 6144
+      # Balloon floor (2026-12-01): ~0.9 GiB used in the guest, Collabora spikes when editing.
+      memory_min  = 3072
       disk        = 40
       tags        = ["nextcloud"]
       groups      = ["docker_hosts", "nextcloud_hosts"]
@@ -137,6 +141,8 @@ locals {
       ip          = "10.0.1.15"
       cores       = 2
       memory      = 4096
+      # Balloon floor (2026-12-01): ~0.6 GiB used in the guest.
+      memory_min  = 2048
       disk        = 24
       tags        = ["ente"]
       groups      = ["docker_hosts", "ente"]
@@ -175,6 +181,7 @@ module "vm" {
   description     = each.value.description
   cores           = each.value.cores
   memory          = each.value.memory
+  memory_min      = try(each.value.memory_min, 0)
   disk            = each.value.disk
   ip              = each.value.ip
   gateway         = var.gateway
