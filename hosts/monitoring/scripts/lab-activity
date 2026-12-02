@@ -19,8 +19,8 @@ if "--prom" in sys.argv:
     PROM = sys.argv[sys.argv.index("--prom") + 1]
 BACKGROUND = "gitlab-router@file|couchdb-api-router@file"  # runners, Obsidian LiveSync
 # Shown, but traffic alone doesn't make them busy: an app or tab left open polls
-# them all day (Firekube 2026-12-02). Jellyfin playback is counted from its
-# sessions instead; a qBittorrent restart only pauses torrents (it resumes on
+# them all day (Firekube 2026-12-02). Jellyfin and Navidrome playback are counted
+# from their sessions and song starts instead; a qBittorrent restart only pauses torrents (it resumes on
 # start, and *arr reaches it inside Docker, not through Traefik).
 IDLE_OK = ("jellyfin", "navidrome", "qbit")
 
@@ -72,6 +72,16 @@ def main():
             busy.append(f"{n} Jellyfin stream(s) playing")
     else:
         print("  ? (Jellyfin didn't answer the counter)")
+
+    section("Navidrome:")
+    nd = {m["__name__"]: v for m, v in q('{__name__=~"lab_navidrome_.*"}')}
+    if nd.get("lab_navidrome_up") == 1:
+        plays = int(nd.get("lab_navidrome_plays_10m", 0))
+        print(f"  {plays} songs started in the last 10 min, by {int(nd.get('lab_navidrome_listeners_10m', 0))} people")
+        if plays:
+            busy.append("Navidrome music playing")
+    else:
+        print("  ? (phoenix's counter couldn't read Navidrome's log)")
 
     section("Web sites via Traefik (req/min, last 10 min, background left out):")
     sites = q(f'sort_desc(sum by (router) (rate(traefik_router_requests_total{{router!~"{BACKGROUND}"}}[10m])) * 60 > 0.05)')
