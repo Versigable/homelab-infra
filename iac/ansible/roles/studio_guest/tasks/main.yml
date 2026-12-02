@@ -78,8 +78,12 @@
     dest: "/etc/systemd/network/10-netplan-{{ ansible_facts.default_ipv4.interface }}.network.d/studio-dns.conf"
     content: |
       # Managed by Ansible (role studio_guest). netplan's file gives this link studio-gw as its
-      # DNS server, which answers .studio names and nothing else.
+      # DNS server, which answers .studio names and nothing else. The empty Domains= drops the
+      # search domain netplan also sets: Proxmox copies it from the node into cloud-init, and a
+      # search domain is a routing domain too, so on wolverine (ninjaprivacy.org) every
+      # *.ninjaprivacy.org name went to studio-gw and failed (2026-12-02).
       [Network]
+      Domains=
       Domains=~studio
       DNSDefaultRoute=false
     mode: "0644"
