@@ -97,7 +97,7 @@ services:
   # lab-activity login) come from who.env, never ./.env (traefik1's).
   # Vault: 1-Projects/lab-activity-monitoring.
   who:
-    image: python:3.13.13-alpine3.23
+    image: python:3.15.2-alpine3.23
     container_name: who
     restart: unless-stopped
     user: "65534:65534"
