@@ -39,6 +39,21 @@ locals {
       groups      = ["docker_hosts", "audiobookshelf"]
       description = "Audiobookshelf (audiobooks, per-user progress). App: homelab-infra hosts/audiobookshelf (GitOps). Vault: 1-Projects/audiobookshelf."
     }
+    # Renovate (weekly image-update MRs on homelab-infra) on its own guest: it runs a
+    # third-party container with a GitLab token, so not on the IaC runner (studio key) or the
+    # agent box (lab-admin credentials). Vault: 1-Projects/update-cadence.
+    renovate = {
+      vmid        = 122
+      node        = "phoenix"
+      ip          = "10.0.1.22"
+      cores       = 1
+      memory      = 2048
+      swap        = 512
+      disk        = 16
+      tags        = ["renovate"]
+      groups      = ["docker_hosts", "renovate"]
+      description = "Renovate: weekly image-update MRs on homelab-infra (CI schedule, runner tag renovate). Vault: 1-Projects/update-cadence."
+    }
     # One per node, each running a replica of both cloudflared tunnels (main + tunnel B), so
     # WARP and breakglass survive either node going down. Vault: 1-Projects/tunnel-redundancy.
     "cf-tunnel-1" = {

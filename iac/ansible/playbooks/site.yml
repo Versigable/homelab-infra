@@ -100,6 +100,14 @@
     - gitlab_runner
     - service_layout
 
+# No sops_age: the bot's token is a masked, protected CI variable (RENOVATE_TOKEN) that only
+# the scheduled job on main sees; nothing is stored on the guest.
+- name: Renovate host platform (the job itself is .gitlab-ci.yml `renovate`, from hosts/renovate)
+  hosts: renovate
+  become: true
+  roles:
+    - gitlab_runner
+
 - name: Ente host platform (the app itself is deployed by GitOps CI from hosts/ente)
   hosts: ente
   become: true
