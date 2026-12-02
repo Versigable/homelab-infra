@@ -34,6 +34,16 @@
       "groupSlug": "monthly-containers"
     },
     {
+      "description": "Authentik: its own MR. Releases must not be skipped (latest patch of each YYYY.M in turn; 2026.8+ refuses skips), so approve one release at a time, read its release notes, and back up Postgres first: authentik can't downgrade.",
+      "matchPackageNames": [
+        "ghcr.io/goauthentik/server"
+      ],
+      "groupName": "authentik",
+      "addLabels": [
+        "careful"
+      ]
+    },
+    {
       "description": "GitLab: its own MR, never in the monthly batch. hosts/gitlab/compose/gitlab.yml is a tracking copy (no deploy job); the upgrade is done by hand on LXC 102 through GitLab's required upgrade stops, backup first. Majors still wait on the dashboard.",
       "matchPackageNames": [
         "gitlab/gitlab-ce"
@@ -177,13 +187,6 @@
         "major"
       ],
       "dependencyDashboardApproval": true
-    },
-    {
-      "description": "Authentik off: the 2025.2.4 tag on ghcr.io is arm64-only now and we run a local amd64 copy with pull_policy: never. Upgrade by hand (planned), then turn this back on, one release at a time.",
-      "matchPackageNames": [
-        "ghcr.io/goauthentik/server"
-      ],
-      "enabled": false
     },
     {
       "description": "Game servers: off for now. Merging a compose change runs `docker compose up -d`, which starts a stopped server. Enable once the deploy skips stopped stacks.",
