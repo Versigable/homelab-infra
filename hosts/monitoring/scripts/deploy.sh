@@ -273,13 +273,29 @@ compose_up() {
 # Using `docker kill --signal=HUP` rather than POST /-/reload because the
 # Prometheus image is FROM scratch — no shell, no curl, no wget. Docker
 # delivers the signal via the kernel directly, no in-container binary needed.
+#
+# Wait for /-/ready first. A SIGHUP that lands before the process has set up its
+# signal handler kills it (exit 129), and Docker counts a `docker kill` exit as
+# a manual stop, so restart: unless-stopped never brings it back. That took
+# Prometheus down after the 3.0 -> 3.16 bump (2026-12-02, !374). If it still
+# exits after the reload, start it again.
 reload_via_sighup() {
-  local container="$1"
+  local container="$1" ready_url="$2"
+  local i
+  for i in $(seq 1 60); do
+    curl -sf -m 3 "$ready_url" >/dev/null 2>&1 && break
+    sleep 2
+  done
   for attempt in 1 2 3; do
     local state
     state=$(sudo /usr/bin/docker inspect "$container" --format '{{.State.Status}}' 2>/dev/null || echo "missing")
     if [[ "$state" == "running" ]]; then
       if sudo /usr/bin/docker kill --signal=HUP "$container" >/dev/null 2>&1; then
+        sleep 3
+        if [[ "$(sudo /usr/bin/docker inspect "$container" --format '{{.State.Status}}' 2>/dev/null)" != running ]]; then
+          log_warn "  $container exited after SIGHUP; starting it again"
+          sudo /usr/bin/docker start "$container" >/dev/null || return 1
+        fi
         log_success "  ✓ $container reloaded (SIGHUP)"
         return 0
       fi
@@ -310,8 +326,8 @@ compose_up
 # the container — but cheap, idempotent, and prevents the "I pushed but
 # Prometheus is still using old rules" surprise.
 log_info "Post-deploy SIGHUP reload"
-reload_via_sighup prometheus
-reload_via_sighup alertmanager
+reload_via_sighup prometheus http://10.1.0.5:9090/-/ready
+reload_via_sighup alertmanager http://10.1.0.5:9093/-/ready
 if [[ "${GRAFANA_RESTART:-0}" == 1 ]]; then
   sudo /usr/bin/docker restart grafana >/dev/null && log_success "  ✓ grafana restarted (provisioning YAML changed)"
 fi
