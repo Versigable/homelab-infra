@@ -31,14 +31,22 @@
 # (_ROMSET_CORE_PREFIXES), and ROM_CACHE_ENABLED is off here anyway.
 #
 # Core options are pinned, not seeded, because the broker rewrites its core options file
-# at every launch (see 49-retroarch-upscale): MAME's light-gun mode is on, so the mouse
-# aims in gun games (default "none"); Naomi/Atomiswave render at 1440x1080 like dc.
+# at every launch (see 49-retroarch-upscale):
+#   - MAME's light-gun mode is on, so the mouse aims in gun games (default "none");
+#   - MAME's softlists are off. With them on, libretro MAME treats the content's folder
+#     name as a system when it names a machine, so a CHD game (sfrush/sfrush.zip) became
+#     "mame sfrush -rom sfrush" and failed with "unknown option: sfrush" (2026-12-02).
+#     Arcade games never use softlists;
+#   - Naomi/Atomiswave render at 1440x1080 like dc.
 #
 # MAME's samples (sound effects some 1970s-80s games are silent without) are read from
 # <system>/mame/samples; that folder is linked to the library's extras/mame/samples.
 #
-# An entry the image's table already has is left as it is, with a log line. If the table
-# can't be read or doesn't parse, it's left as it is.
+# A platform missing from the table is added. One already there with the same core gets
+# the pinned core options merged in, which is also how a container restarted with an
+# older entry from this script picks up a new option (a restart keeps the container
+# layer). One with another core is left as it is, with a log line. If the table can't be
+# read or doesn't parse, it's left as it is.
 # Optional $1: the table to patch, $2: the RetroArch system dir (for testing on copies).
 
 /lsiopy/bin/python3 -I - "${1:-/lsiopy/lib/python3.14/site-packages/webstation_broker/emulators/retroarch_platforms.json}" <<'PY'
@@ -55,7 +63,7 @@ ENTRIES = {
         "library_name": "MAME",
         "save_ram": False,
         "extensions": [".zip"],
-        "core_options": {"mame_lightgun_mode": "lightgun"},
+        "core_options": {"mame_lightgun_mode": "lightgun", "mame_softlists_enable": "disabled"},
     },
     "naomi": {
         "core": "flycast",
@@ -82,16 +90,23 @@ except (OSError, ValueError) as exc:
     print(f"{TAG} cannot use {table}: {exc}; broker left as it is")
     raise SystemExit(0)
 
-added = []
+added, pinned = [], []
 for slug, entry in ENTRIES.items():
     have = platforms.get(slug)
     if have is None:
         platforms[slug] = entry
         added.append(slug)
-    elif have != entry:
-        print(f"{TAG} {slug}: the image's table has its own entry (core {have.get('core')!r}); left as it is")
+    elif not isinstance(have, dict) or have.get("core") != entry["core"]:
+        found = have.get("core") if isinstance(have, dict) else None
+        print(f"{TAG} {slug}: the table maps it to core {found!r}, not {entry['core']}; left as it is")
+    else:
+        options = have.setdefault("core_options", {})
+        for key, value in entry["core_options"].items():
+            if options.get(key) != value:
+                options[key] = value
+                pinned.append(f"{slug} {key}={value}")
 
-if not added:
+if not added and not pinned:
     print(f"{TAG} already present")
     raise SystemExit(0)
 mode = os.stat(table).st_mode & 0o777
@@ -107,7 +122,7 @@ except (OSError, ValueError) as exc:
     Path(tmp).unlink(missing_ok=True)
     print(f"{TAG} could not write {table}: {exc}; broker left as it is")
     raise SystemExit(0)
-print(f"{TAG} added: " + ", ".join(added))
+print(f"{TAG} added: " + (", ".join(added) or "none") + "; pinned: " + ("; ".join(pinned) or "none"))
 PY
 
 # MAME samples: <system>/mame/samples -> the library's extras (read-only is enough).
