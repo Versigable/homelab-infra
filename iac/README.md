@@ -44,8 +44,9 @@ It mounts its own shares (role `nfs_client`), and Docker waits for them (`Requir
 ## The studio network
 
 The game studio's guests (`terraform/xmansion/studio.tf`, VMIDs 150-169) live on their own
-network: VNet `studio0` (10.77.0.0/24) in the SDN zone `studio`, a VXLAN between phoenix and
-rogue. Nothing on it has a route to `vmbr0`. `studio-gw` (VM 150, 10.0.1.150 on the LAN)
+network: VNet `studio0` (10.77.0.0/24) in the SDN zone `studio`, a VXLAN between phoenix,
+rogue and wolverine (MTU 1370, because wolverine's leg runs over WireGuard). studio-gw and the
+Forge run on phoenix; the hub and the cells run on wolverine. Nothing on it has a route to `vmbr0`. `studio-gw` (VM 150, 10.0.1.150 on the LAN)
 forwards nothing outbound. Guests get out only through its Squid (10.77.0.1:3128): HTTP(S)
 by exact hostname per class (`group_vars/studio_gw.yml`), with HTTPS spliced only when the
 TLS SNI is on the list, and every request logged in `/var/log/squid/access.log`. Its dnsmasq

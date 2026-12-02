@@ -1,16 +1,22 @@
 # The game studio's guests (vault: 1-Projects/game-studio-platform/design/).
 #
 # They live on the studio network: VNet studio0 in the Proxmox SDN zone "studio" (VXLAN,
-# phoenix + rogue), created by ansible/playbooks/pve-cluster.yml before `tf apply`. Nothing
-# on studio0 has a route to vmbr0; studio-gw is the network's only way in or out.
+# phoenix + rogue + wolverine), created by ansible/playbooks/pve-cluster.yml before `tf apply`.
+# Nothing on studio0 has a route to vmbr0; studio-gw is the network's only way in or out.
 #
 # Studio VMIDs are 150-169; studio0 addresses are 10.77.0.0/24.
-#   150 studio-gw        phoenix  router: Squid egress by hostname, DNS, NTP, play-stream ingress
-#   151 studio-hub       rogue    broker, depot, portal, publisher, chat bot (design step 2b)
-#   155 studio-forge     phoenix  the GPU VM; holds the RTX 5070 Ti for good
-#   160 cell-metaversig  rogue    MetaVersig's cell: his agents, games, Unity (design step 2c)
-#   161 cell-kannis      rogue    Kannis's cell, the same shape (design step 6)
+#   150 studio-gw        phoenix    router: Squid egress by hostname, DNS, NTP, play-stream ingress
+#   151 studio-hub       wolverine  broker, depot, portal, publisher, chat bot (design step 2b)
+#   155 studio-forge     phoenix    the GPU VM; holds the RTX 5070 Ti for good
+#   160 cell-metaversig  wolverine  MetaVersig's cell: his agents, games, Unity (design step 2c)
+#   161 cell-kannis      wolverine  Kannis's cell, the same shape (design step 6)
 # Addresses: gw .1, Forge .10, hub .20, cells .60 and up.
+#
+# The hub and the cells moved from rogue to wolverine to free rogue's RAM for jf (vault decision
+# 2026-12-02_studio-vms-to-wolverine); they were restored from PBS with the same VMID, MAC and
+# SMBIOS UUID. Their template_vmid is still rogue's: it is read only at creation (the module
+# ignores clone afterwards), and wolverine has no VM template yet. Rebuilding one of them on
+# wolverine needs a template there first (pve-templates.yml) and its id in vm_template_vmids.
 locals {
   studio_net = {
     bridge  = "studio0"
@@ -137,12 +143,13 @@ module "studio_forge" {
 
 # The hub: the Forge's broker, the depot, the portal, the release publisher and the chat bot
 # (design: architecture §5; role studio_hub). The depot is its own disk, scsi1, mounted at
-# /srv/depot: 200 GB thin on rogue's local-lvm, grown online when it fills.
+# /srv/depot: 200 GB thin on wolverine's local-lvm, grown online when it fills (that pool is
+# 786 GB and also holds wolverine's own guests, pfSense included: watch it before growing).
 module "studio_hub" {
   source = "../modules/vm"
 
   hostname      = "studio-hub"
-  node          = "rogue"
+  node          = "wolverine"
   vmid          = 151
   template_vmid = var.vm_template_vmids["rogue"]
   description   = "Studio hub: broker, depot, portal, publisher, chat bot. Vault: 1-Projects/game-studio-platform/design/architecture."
@@ -164,8 +171,9 @@ module "studio_hub" {
 
 # MetaVersig's cell: his agents (his own Claude and ChatGPT sign-ins), his games and his Unity
 # editor (design: engine-and-agent-runtime §2). Ballooned 4-12 GiB: an idle cell gives RAM
-# back to rogue. Low CPU weight, so jf's streams and GamingHub win contention. x86-64-v3
-# because Claude Code needs AVX2. 4 vCPUs since 2026-11-29 (was 6; MetaVersig gave two from
+# back to wolverine. Low CPU weight, so pfSense (wolverine's router, weight 1000) and the game
+# servers win contention. x86-64-v3 because Claude Code needs AVX2; it runs on rogue's Ryzen
+# and wolverine's Alder Lake alike (the move was cold: no live migration across vendors). 4 vCPUs since 2026-11-29 (was 6; MetaVersig gave two from
 # each cell to jf, which went 12 -> 16): the busiest month peaked at ~3.5 cores, so Unity
 # builds only slow at their peak.
 #
@@ -176,7 +184,7 @@ module "cell_metaversig" {
   source = "../modules/vm"
 
   hostname      = "cell-metaversig"
-  node          = "rogue"
+  node          = "wolverine"
   vmid          = 160
   template_vmid = var.vm_template_vmids["rogue"]
   description   = "Studio cell of MetaVersig: agents, games, Unity. Fixed identity; never clone. Vault: 1-Projects/game-studio-platform/design/engine-and-agent-runtime."
@@ -205,7 +213,7 @@ module "cell_kannis" {
   source = "../modules/vm"
 
   hostname      = "cell-kannis"
-  node          = "rogue"
+  node          = "wolverine"
   vmid          = 161
   template_vmid = var.vm_template_vmids["rogue"]
   description   = "Studio cell of Kannis: agents, games, Unity. Fixed identity; never clone. Vault: 1-Projects/game-studio-platform/design/people-and-membership."

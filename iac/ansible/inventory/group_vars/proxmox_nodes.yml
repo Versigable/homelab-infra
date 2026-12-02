@@ -8,14 +8,19 @@ pve_iac_users: ["iac@pve"]
 pve_iac_tokens: ["iac@pve!infra", "iac@pve!wintermute"]
 
 # The game studio's network (vault: 1-Projects/game-studio-platform/design/architecture).
-# Its own zone, not the April "stretch" zone: phoenix and rogue only (wolverine never carries
-# studio traffic), MTU for VXLAN over the 1500-byte LAN.
+# Its own zone, not the April "stretch" zone. studio-gw and the Forge are on phoenix; the hub
+# and the cells moved from rogue to wolverine (vault decision 2026-12-02_studio-vms-to-wolverine).
+# rogue stays in the zone so a guest can move back. MTU 1370: wolverine reaches the other two
+# nodes over WireGuard, whose path takes 1420-byte packets, and VXLAN adds 50 bytes. 1450 (the
+# old value, for the 1500-byte LAN) would split every full-size cross-site packet in two.
+# Changing this zone: by hand (pvesh set /cluster/sdn/zones/studio, then apply), then here; the
+# role only checks a zone that exists. Every guest on studio0 takes the new MTU at its next start.
 pve_sdn_zones:
   - zone: studio
     type: vxlan
-    peers: [10.0.1.2, 10.0.2.1]
-    nodes: [phoenix, rogue]
-    mtu: 1450
+    peers: [10.0.1.2, 10.0.2.1, 10.1.0.2]
+    nodes: [phoenix, rogue, wolverine]
+    mtu: 1370
 
 pve_sdn_vnets:
   - vnet: studio0
