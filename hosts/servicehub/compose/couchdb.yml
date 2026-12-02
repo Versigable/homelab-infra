@@ -23,7 +23,13 @@ services:
       - COUCHDB_PASSWORD=${COUCHDB_PASSWORD}
 
     volumes:
-      - ../data/couchdb:/opt/couchdb/data
+      # The data lives OUTSIDE the hub dir, like kreoly-dev's Postgres (a named volume there).
+      # deploy.sh's fix_perms runs devops-grant.sh after `up`, and it recursively chowns the hub
+      # dir to couchdb(996):devops. CouchDB runs as 5984 (user: above), so data inside the hub
+      # lost write access at every deploy: on 2026-12-02 the first deploy-couchdb run left it
+      # crash-looping on `_nodes.couch: permission denied` for five hours (the brain, LiveSync).
+      # devops-grant.sh only touches /home/couchdb itself, not this sibling. Keep it 5984:5984.
+      - /home/couchdb/couchdb-data:/opt/couchdb/data
       - ../config/local.ini:/opt/couchdb/etc/local.d/local.ini
 
     ports:
