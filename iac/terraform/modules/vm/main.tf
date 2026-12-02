@@ -8,7 +8,12 @@
 # site.yml reaches it directly. Tags are applied by Ansible (pve_vm_rootonly), for the same
 # pool-permission reason as for containers (see modules/lxc).
 resource "proxmox_virtual_environment_vm" "this" {
-  node_name   = var.node
+  node_name = var.node
+  # A node change migrates the VM; the provider's default is to destroy and recreate it.
+  # The provider reads each VM's real node from the cluster, so a VM moved outside
+  # Terraform shows up as a node change until the code follows it; without this, the next
+  # apply would replace that VM and its disks.
+  migrate     = true
   vm_id       = var.vmid
   pool_id     = var.pool
   name        = var.hostname

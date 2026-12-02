@@ -74,7 +74,7 @@ variable "hostpci" {
 }
 
 variable "nic_mtu" {
-  description = "MTU of the first NIC (virtio). 1 = take the bridge's, which VXLAN vnets need (1450); null = Proxmox default."
+  description = "MTU of the first NIC (virtio). 1 = take the bridge's, which VXLAN vnets need (studio0: 1370); null = Proxmox default."
   type        = number
   default     = null
 }
