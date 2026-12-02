@@ -1,0 +1,8 @@
+[Unit]
+Description=Daily GitLab checks that alert through Alertmanager (tokens, logrotate)
+After=docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/gitlab-lab-checks
