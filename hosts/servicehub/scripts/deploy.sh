@@ -212,17 +212,28 @@ deploy_stack() {
     sudo /usr/bin/install -m 0600 -o root -g root "${tmp_env}" "${live_env_file}"
   )
 
+  # Every step is checked by hand: deploy_stack runs under `if !`, where bash ignores
+  # `set -e`, so a failed pull or up used to end in "deployed successfully" (homepage and
+  # kreoly-dev, 2026-12-02). A failed pull still runs `up -d`, so config changes apply on
+  # the images already present, but the job fails. compose_pull retries.
+  local rc=0
   (
     cd "${live_stack_dir}"
-    compose_pull || exit 1
+    pull_ok=0
+    compose_pull && pull_ok=1
     sudo /usr/bin/docker compose up -d || exit 1
     sudo /usr/bin/docker compose ps
-  ) || return 1
+    (( pull_ok )) || exit 2
+  ) || rc=$?
 
   fix_perms "${hub_dir}" "${home_dir}"
 
-  log_success "✅ ${name} deployed successfully"
-  echo ""
+  case "${rc}" in
+    0) log_success "✅ ${name} deployed successfully"; echo ""; return 0 ;;
+    2) log_error "❌ ${name}: image pull failed; it runs on the images it already had" ;;
+    *) log_error "❌ ${name}: docker compose up failed" ;;
+  esac
+  return 1
 }
 
 # -------- Targeted deploy logic --------
