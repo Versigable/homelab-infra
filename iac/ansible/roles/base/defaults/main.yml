@@ -18,3 +18,7 @@ base_packages:
   - python3-debian
   - sudo
   - unattended-upgrades
+# true on a VM whose Terraform guest_agent is on (iac/terraform/modules/vm): installs and starts
+# qemu-guest-agent, which the update window and pve_restart_check use to reach the guest. The
+# agent only answers after the VM's next cold boot, when Proxmox applies the pending setting.
+base_guest_agent: false

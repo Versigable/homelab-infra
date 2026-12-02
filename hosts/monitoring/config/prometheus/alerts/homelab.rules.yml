@@ -430,6 +430,58 @@ groups:
             The Tuesday 04:30 run should have restarted it: check its logs on
             wintermute (~/.local/state/update-window/).
 
+      # Guests have no node_exporter: their counts come from pve_restart_check
+      # (pve_guest_updates_pending, by class), so only phoenix and rogue guests
+      # that the check can reach (LXCs, VMs with a guest agent). Same clocks as
+      # the node alerts above.
+      - alert: GuestSecurityUpdatesOverdue
+        expr: |-
+          min_over_time(max by (instance, kind, vmid, name) (pve_guest_updates_pending{class="security"})[14d:1h]) > 0
+            and
+          count_over_time(max by (instance, kind, vmid, name) (pve_guest_updates_pending{class="security"})[14d:1h]) >= 324
+        labels:
+          severity: warning
+          service: updates
+        annotations:
+          summary: "Security updates waiting 14+ days: {{ $labels.name }} ({{ $labels.kind }} {{ $labels.vmid }} on {{ $labels.instance }})"
+          description: |-
+            {{ $labels.name }} has had security updates waiting for 14+ days, though
+            unattended-upgrades should take them daily. Check
+            /var/log/unattended-upgrades/ in the guest.
+
+      - alert: GuestUpdatesOverdue
+        expr: |-
+          min_over_time(max by (instance, kind, vmid, name) (pve_guest_updates_pending{class="other"})[42d:1h]) > 0
+            and
+          count_over_time(max by (instance, kind, vmid, name) (pve_guest_updates_pending{class="other"})[42d:1h]) >= 996
+        labels:
+          severity: warning
+          service: updates
+        annotations:
+          summary: "Updates waiting 6+ weeks: {{ $labels.name }} ({{ $labels.kind }} {{ $labels.vmid }} on {{ $labels.instance }})"
+          description: |-
+            {{ $labels.name }} has had updates waiting for 6+ weeks.
+            The Tuesday 04:30 run's guest pass should have taken them: check its logs on
+            wintermute (~/.local/state/update-window/).
+
+      # Held = a third-party major (Docker 28 -> 29) or a package the window never
+      # touches (NVIDIA, cloudflare-warp). Only a human clears these, so the
+      # reminder waits 4 weeks and then repeats weekly like the others.
+      - alert: GuestUpdatesHeldForHuman
+        expr: |-
+          min_over_time(max by (instance, kind, vmid, name) (pve_guest_updates_pending{class="held"})[28d:1h]) > 0
+            and
+          count_over_time(max by (instance, kind, vmid, name) (pve_guest_updates_pending{class="held"})[28d:1h]) >= 660
+        labels:
+          severity: warning
+          service: updates
+        annotations:
+          summary: "Updates held for a human 4+ weeks: {{ $labels.name }} ({{ $labels.kind }} {{ $labels.vmid }} on {{ $labels.instance }})"
+          description: |-
+            {{ $labels.name }} has {{ $value }} package(s) the update window won't install on
+            its own (a major version of a third-party package, or NVIDIA/cloudflare-warp).
+            `update-window-guest check <alias> <vmid>` on wintermute lists them.
+
       - alert: RestartCheckStale
         expr: time() - pve_restart_check_last_run_timestamp_seconds > 3 * 3600
         for: 15m

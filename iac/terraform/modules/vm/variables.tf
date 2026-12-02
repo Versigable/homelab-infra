@@ -168,3 +168,9 @@ variable "start_on_boot" {
   type    = bool
   default = true
 }
+
+variable "guest_agent" {
+  description = "Turn on the QEMU guest agent. The guest needs qemu-guest-agent (Ansible: base_guest_agent), and the setting takes effect at the VM's next cold boot (Proxmox keeps it pending; this module never reboots for it)."
+  type        = bool
+  default     = false
+}

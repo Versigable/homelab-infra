@@ -4,6 +4,21 @@
     update_cache: true
     cache_valid_time: 3600
 
+- name: QEMU guest agent
+  ansible.builtin.apt:
+    name: qemu-guest-agent
+  when: base_guest_agent | bool
+
+# The unit is static: udev starts it when the agent's virtio port appears, at the boot after
+# Proxmox turns the agent on. Started here too in case the port is already there.
+- name: QEMU guest agent running
+  ansible.builtin.systemd_service:
+    name: qemu-guest-agent
+    state: started
+  when: base_guest_agent | bool
+  # Without the port (setting still pending) it can't start yet; the next boot starts it.
+  failed_when: false
+
 - name: Time zone
   community.general.timezone:
     name: "{{ base_timezone }}"
