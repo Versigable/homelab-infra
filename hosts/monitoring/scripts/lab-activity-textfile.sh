@@ -20,6 +20,11 @@
 #             rest, e.g. torrent peers; game and web users arrive via traefik)
 #   lab_host_logins                              interactive logins (who), agents and
 #                                                ansible left out
+#   lab_navidrome_plays_10m, lab_navidrome_listeners_10m, lab_navidrome_up
+#                                                songs started in the last 10 min and
+#                                                how many people started them, from
+#                                                Navidrome's "Streaming file" log
+#                                                lines (only where NAVIDROME_VMID is set)
 #   lab_activity_textfile_last_run_timestamp_seconds
 #
 # Ports 9100 (node_exporter) and the monitoring LXC's own scrapes are left out.
@@ -27,8 +32,13 @@
 # /etc/lab-activity.conf (optional): SKIP_VMIDS="303 ..." leaves those guests out
 # entirely, e.g. a house's own Home Assistant, whose traffic is that household's, not
 # lab use. Wolverine skips 303 (home-assistant-wolverine, MetaVersig's house).
+# NAVIDROME_VMID="114" (phoenix) adds the Navidrome play counts. Navidrome's own
+# getNowPlaying stays empty unless the music app reports plays, and most don't
+# (2026-12-02), but every song start is logged, whatever the app.
 set -euo pipefail
 SKIP_VMIDS=""
+NAVIDROME_VMID=""
+NAVIDROME_CONTAINER=navidrome
 [[ -r /etc/lab-activity.conf ]] && . /etc/lab-activity.conf
 
 TEXTFILE_DIR=/var/lib/prometheus/node-exporter
@@ -63,6 +73,27 @@ count_conns() {
   done | sort | uniq -c
 }
 
+navidrome_metrics() {
+  # Counts only: the user names are counted here and never written out.
+  local log plays listeners
+  echo "# HELP lab_navidrome_up 1 if Navidrome's log could be read."
+  echo "# TYPE lab_navidrome_up gauge"
+  # Navidrome logs to stderr, hence 2>&1; a failed pct/docker call reports up 0.
+  if ! log=$(pct exec "$NAVIDROME_VMID" -- docker logs --since 10m "$NAVIDROME_CONTAINER" 2>&1); then
+    echo "lab_navidrome_up 0"
+    return
+  fi
+  read -r plays listeners < <(awk '/msg="Streaming file"/ { n++; if (match($0, / user=("[^"]*"|[^ ]*)/)) u[substr($0, RSTART, RLENGTH)] = 1 }
+      END { k = 0; for (x in u) k++; print n + 0, k }' <<< "$log")
+  echo "lab_navidrome_up 1"
+  echo "# HELP lab_navidrome_plays_10m Songs started in the last 10 minutes."
+  echo "# TYPE lab_navidrome_plays_10m gauge"
+  echo "lab_navidrome_plays_10m $plays"
+  echo "# HELP lab_navidrome_listeners_10m Different people who started a song in the last 10 minutes."
+  echo "# TYPE lab_navidrome_listeners_10m gauge"
+  echo "lab_navidrome_listeners_10m $listeners"
+}
+
 tmp=$(mktemp "$TEXTFILE_DIR/.lab_activity.XXXXXX")
 trap 'rm -f "$tmp"' EXIT
 {
@@ -75,6 +106,7 @@ trap 'rm -f "$tmp"' EXIT
   echo "# HELP lab_host_logins Interactive logins on this host (agents and ansible left out)."
   echo "# TYPE lab_host_logins gauge"
   echo "lab_host_logins $(who | awk '$1 !~ /^(claude-agent|ansible|wintermute|metaversig-agent)$/' | wc -l)"
+  [[ -n $NAVIDROME_VMID ]] && navidrome_metrics
   echo "# HELP lab_activity_textfile_last_run_timestamp_seconds Last successful run."
   echo "# TYPE lab_activity_textfile_last_run_timestamp_seconds gauge"
   echo "lab_activity_textfile_last_run_timestamp_seconds $(date +%s)"
