@@ -23,10 +23,13 @@ pbs_server_datastore:
   prune: {schedule: "08:00", keep_daily: 14, keep_weekly: 8, keep_monthly: 12}
 
 # Pull from the main PBS through the remote `xmansion`, which is made by hand (runbook §1);
-# the role skips the job until that remote exists. wolverine's own guests are left out: their
-# backups already live offsite in Colorado, and a copy here would sit on the same box as the
-# originals. max_depth 1 takes the root namespace plus storm's (ciphertext, encrypted on
-# storm), which the token can read only once Firekube grants it /storm.
+# the role skips the job until that remote exists. max_depth 1 takes the root namespace plus
+# storm's (ciphertext, encrypted on storm), which the token can read only once Firekube
+# grants it /storm.
+# wolverine's own guests are included: this sync is their local copy. They back up to the
+# main PBS only, because a VM has one QEMU dirty bitmap, tied to the PBS it last went to.
+# Backing them up to this PBS as well cleared it every night, so each run read the whole
+# disk (2026-12-01/02). ct/306 is this container; a copy of it inside itself can't restore it.
 pbs_server_sync_jobs:
   - id: xmansion
     remote: xmansion
@@ -34,13 +37,6 @@ pbs_server_sync_jobs:
     schedule: "05:00"
     max_depth: 1
     exclude:
-      - group:vm/104
-      - group:vm/300
-      - group:ct/301
-      - group:ct/302
-      - group:ct/303
-      - group:ct/304
-      - group:ct/305
       - group:ct/306
     # ~500 Mbps. Traffic-control rules don't apply to sync jobs (PBS docs), so this cap is
     # fixed; the job runs at 05:00, inside the 02:00-08:00 window where Firekube allows full
