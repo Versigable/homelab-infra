@@ -15,13 +15,18 @@
 # library, so RomM's config.yml binds each folder to a slug of its own (system.platforms),
 # and those slugs need entries here.
 #
-# The games are laid out so no BIOS has to be seeded:
+# How the games are laid out:
 #   - every zip is self-contained: parent, BIOS and device ROMs merged in. MAME, Flycast
 #     and Supermodel all find ROMs by CRC (MAME's emu_file, Flycast's OpenFileByCrc,
 #     Supermodel's files_by_crc);
 #   - a game with a CHD is a folder, <set>/<set>.zip beside <set>/<set>/<disk>.chd,
 #     which is where MAME (rompath = the content's folder) and Flycast (GD-ROMs:
 #     <content folder>/<zip name>/<gdrom>.chd) look.
+# Flycast still needs the Naomi/Atomiswave BIOS zips in <system>/dc/: it opens the game
+# zip for its BIOS by bare file name (naomi_cart_LoadBios(fileName)), which never resolves,
+# so only <system>/dc/<bios>.zip is searched ("awbios: Cannot open bios0.ic23", Metal Slug 6,
+# 2026-12-02). Each of naomi, naomi2, awbios, hod2bios, airlbios and segasp is linked there
+# from the library's extras/flycast/ (MAME's BIOS sets; Flycast finds the blobs by CRC).
 # The broker boots MAME and Supermodel from the library, never from its ROM cache
 # (_ROMSET_CORE_PREFIXES), and ROM_CACHE_ENABLED is off here anyway.
 #
@@ -114,5 +119,19 @@ if [[ -L $link || -e $link ]]; then
 else
   s6-setuidgid abc mkdir -p "$system/mame" && s6-setuidgid abc ln -s "$samples" "$link" \
     && echo "[arcade-platforms] linked $link -> $samples"
+fi
+
+# Flycast's Naomi/Atomiswave BIOS zips: <system>/dc/<bios>.zip -> the library's extras.
+s6-setuidgid abc mkdir -p "$system/dc"
+linked=()
+for bios in naomi naomi2 awbios hod2bios airlbios segasp; do
+  link="$system/dc/$bios.zip"
+  [[ -L $link || -e $link ]] && continue
+  s6-setuidgid abc ln -s "/romm/library/extras/flycast/$bios.zip" "$link" && linked+=("$bios")
+done
+if (( ${#linked[@]} )); then
+  echo "[arcade-platforms] linked Flycast BIOS in $system/dc: ${linked[*]}"
+else
+  echo "[arcade-platforms] Flycast BIOS links already present"
 fi
 exit 0
