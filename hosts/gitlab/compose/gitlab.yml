@@ -7,12 +7,12 @@
 # upgrade must step through GitLab's required stops (gitlab.com upgrade path tool) with
 # a backup first. So: Renovate opens the MR, a human merges it as the plan of record,
 # and the upgrade is done by hand on LXC 102, copying this file there. Keep the two
-# identical. Pinned (version@digest) 2026-12-02 to the image that was running; it was
-# `latest`, which never re-pulled (18.8.0 since 2026-01).
+# identical. It was `latest`, which never re-pulled (18.8.0 since 2026-01); upgraded by hand
+# 2026-12-02 through 18.8.11, 18.11.15 (bundled PostgreSQL 16 -> 17), 19.2.11, 19.5.9.
 # ============================================================
 services:
   gitlab:
-    image: gitlab/gitlab-ce:18.8.0-ce.0@sha256:6326769bb00cc63fbe443c97868ab4e7ad092571842b9e3b8d9af5f8630c6de3
+    image: gitlab/gitlab-ce:19.5.9-ce.0@sha256:ef1ffefc19b6b62c47bf0eb25a1c7337b5a79ee9b265a7ad202af0bb724ab445
     container_name: gitlab
     hostname: ${GITLAB_HOSTNAME}
     restart: unless-stopped
