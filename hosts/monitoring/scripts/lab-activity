@@ -18,6 +18,11 @@ PROM = os.environ.get("LAB_PROM", "http://10.1.0.5:9090")
 if "--prom" in sys.argv:
     PROM = sys.argv[sys.argv.index("--prom") + 1]
 BACKGROUND = "gitlab-router@file|couchdb-api-router@file"  # runners, Obsidian LiveSync
+# Shown, but traffic alone doesn't make them busy: an app or tab left open polls
+# them all day (Firekube 2026-12-02). Jellyfin playback is counted from its
+# sessions instead; a qBittorrent restart only pauses torrents (it resumes on
+# start, and *arr reaches it inside Docker, not through Traefik).
+IDLE_OK = ("jellyfin", "navidrome", "qbit")
 
 
 def q(expr):
@@ -59,20 +64,22 @@ def main():
     j = dict((m.get("__name__") + m.get("method", ""), v) for m, v in q('{__name__=~"lab_jellyfin_.*"}'))
     if j.get("lab_jellyfin_up") == 1:
         n = int(j.get("lab_jellyfin_streamsdirect", 0) + j.get("lab_jellyfin_streamstranscode", 0))
+        n -= int(j.get("lab_jellyfin_streams_paused", 0))  # a paused player left open isn't someone watching
         print(f"  {n} playing ({int(j.get('lab_jellyfin_streamstranscode', 0))} transcoding, "
               f"{int(j.get('lab_jellyfin_streams_paused', 0))} paused); "
               f"{int(j.get('lab_jellyfin_active_users', 0))} people with an app open (5 min)")
         if n:
-            busy.append(f"{n} Jellyfin stream(s)")
+            busy.append(f"{n} Jellyfin stream(s) playing")
     else:
         print("  ? (Jellyfin didn't answer the counter)")
 
     section("Web sites via Traefik (req/min, last 10 min, background left out):")
     sites = q(f'sort_desc(sum by (router) (rate(traefik_router_requests_total{{router!~"{BACKGROUND}"}}[10m])) * 60 > 0.05)')
     for m, v in sites:
-        print(f"  {m.get('router', '?').replace('-router@file', ''):28} {v:7.1f}")
-        if v >= 3:  # below that it is usually an app syncing in the background
-            busy.append(f"{m['router'].replace('-router@file', '')} web")
+        site = m.get("router", "?").replace("-router@file", "")
+        print(f"  {site:28} {v:7.1f}" + ("   (idle app/tab; not counted)" if site in IDLE_OK else ""))
+        if v >= 3 and site not in IDLE_OK:  # below 3 it is usually an app syncing in the background
+            busy.append(f"{site} web")
     if not sites:
         print("  none")
 
