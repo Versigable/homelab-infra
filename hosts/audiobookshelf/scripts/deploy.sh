@@ -57,6 +57,29 @@ echo
 
 compose() { (cd "${LIVE_COMPOSE_DIR}" && sudo /usr/bin/docker compose "$@"); }
 
+# Pull images, except tier-1 services (label lab.update-tier=1): only the Tuesday
+# window updates those (5-Decisions/2026-12-02_container-update-tiers), and from
+# Compose 2.39 `pull` ignores their pull_policy: missing. Up to 3 tries, since one
+# dropped registry connection fails the whole pull (jf -> ghcr.io, 2026-12-02).
+# Optional arguments limit it to those services.
+compose_pull() {
+  local services try
+  services=$(compose config --format json | python3 -c '
+import json, sys
+want = set(sys.argv[1:])
+for name, s in json.load(sys.stdin)["services"].items():
+    if "image" in s and (s.get("labels") or {}).get("lab.update-tier") != "1" and (not want or name in want):
+        print(name)' "$@") || return 1
+  [[ -n "${services}" ]] || return 0
+  for try in 1 2 3; do
+    # shellcheck disable=SC2086  # one service name per word
+    compose pull --quiet ${services} && return 0
+    echo "compose pull failed (try ${try}/3)" >&2
+    if (( try < 3 )); then sleep 15; fi
+  done
+  return 1
+}
+
 # -------- Env + compose --------
 # .env holds only the service user's ids for the compose file.
 render_env() {
@@ -73,7 +96,7 @@ render_env() {
 sync_compose() {
   log_info "Syncing the compose file and pulling images"
   sudo /usr/bin/install -m 0644 -o root -g root "${REPO_COMPOSE}" "${LIVE_COMPOSE_DIR}/docker-compose.yml"
-  compose pull --quiet
+  compose_pull
 }
 
 compose_up() {
