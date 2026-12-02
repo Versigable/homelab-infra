@@ -16,7 +16,7 @@ services:
     networks: [wiki-net1]
 
   wiki:
-    image: ghcr.io/requarks/wiki:2
+    image: ghcr.io/requarks/wiki:2.5.314
     depends_on: [db]
     environment:
       DB_TYPE: postgres
