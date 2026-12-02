@@ -4,7 +4,7 @@ set -euo pipefail
 # ============================================================
 # run.sh (Renovate) — the weekly `renovate` CI job on LXC 122
 #
-# Runs the pinned Renovate image against gitops/homelab-infra. Renovate reads renovate.json
+# Runs the pinned Renovate image against gitops/homelab-infra, monthly. Renovate reads renovate.json
 # in the repo (one grouped MR for minor/patch, majors wait on the dashboard issue, never
 # automerge) and opens or updates its MRs; a human merges. Bump the image here (Renovate
 # proposes that too).
@@ -17,6 +17,14 @@ set -euo pipefail
 IMAGE="renovate/renovate:44.222.3@sha256:0d4a5af4e1d73308ddcba85928258444443bbd1ee5416978ecfe1465e41fc688"
 
 die() { echo "[renovate] ERROR: $*" >&2; exit 1; }
+
+# Monthly: the schedule fires every Monday 03:00 America/Denver (cron can't say "first Monday":
+# day-of-month and day-of-week are ORed), and only the first Monday of the month runs, so the
+# MR is ready for the first Tuesday window. RENOVATE_FORCE=1 (a schedule variable) runs anyway.
+if [[ "${RENOVATE_FORCE:-0}" != 1 ]] && (( 10#$(TZ=America/Denver date +%d) > 7 )); then
+  echo "[renovate] not the first Monday of the month: nothing to do"
+  exit 0
+fi
 [[ -n "${RENOVATE_TOKEN:-}" ]] || die "RENOVATE_TOKEN is not set (CI variable, masked + protected)"
 docker info >/dev/null 2>&1 || die "gitlab-runner must be in the docker group (role gitlab_runner on docker_hosts)"
 

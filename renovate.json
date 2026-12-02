@@ -12,7 +12,7 @@
     ]
   },
   "schedule": [
-    "before 6am on monday"
+    "at any time"
   ],
   "automerge": false,
   "prConcurrentLimit": 5,
@@ -23,15 +23,15 @@
   ],
   "packageRules": [
     {
-      "description": "One weekly MR for every non-major update. Wintermute reviews it and posts a recommendation before a human merges.",
+      "description": "One monthly MR for every non-major update (first Monday; run.sh skips the other Mondays). Wintermute reviews it and posts a recommendation before a human merges.",
       "matchUpdateTypes": [
         "minor",
         "patch",
         "digest",
         "pinDigest"
       ],
-      "groupName": "weekly non-major updates",
-      "groupSlug": "weekly-non-major"
+      "groupName": "monthly container updates",
+      "groupSlug": "monthly-containers"
     },
     {
       "description": "Major versions never open an MR on their own: they wait on the dashboard issue until someone ticks them (after Wintermute's review). Database majors (postgres, mariadb, redis) need a dump/restore plan first.",
@@ -60,5 +60,6 @@
     }
   ],
   "dependencyDashboard": true,
-  "dependencyDashboardTitle": "Renovate: pending updates (majors need approval)"
+  "dependencyDashboardTitle": "Renovate: pending updates (majors need approval)",
+  "timezone": "America/Denver"
 }
