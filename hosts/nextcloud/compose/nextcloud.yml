@@ -54,7 +54,8 @@ services:
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
 
   redis:
-    image: redis:7.4.11-alpine
+    # Follows Redis 7 (fixes only) on each deploy's pull; Redis 8 waits on the Renovate dashboard.
+    image: redis:7-alpine
     container_name: nextcloud-redis
     restart: unless-stopped
     logging: *logging
