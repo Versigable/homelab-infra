@@ -697,9 +697,10 @@ secret-scan:
       "$d/gitleaks" git --redact --no-banner --config .gitleaks.toml --log-opts="$range" .
 
 # ============================================================
-# Renovate (LXC 122 on phoenix, built by iac/): weekly image-update MRs
-# Pipeline schedule on main, Mondays 03:00 America/Denver, so merges can land before the
-# Tuesday window. RENOVATE_TOKEN is a masked, protected CI variable.
+# Renovate (LXC 122 on phoenix, built by iac/): one monthly image-update MR
+# Pipeline schedule on main, every Monday 03:00 America/Denver (cron 0 3 * * 1); run.sh runs
+# Renovate only on the first Monday, so the MR is ready for the first Tuesday window.
+# RENOVATE_TOKEN is a masked, protected CI variable.
 # ============================================================
 renovate:
   stage: maintenance
