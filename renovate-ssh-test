@@ -1,0 +1,225 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended"
+  ],
+  "enabledManagers": [
+    "docker-compose"
+  ],
+  "docker-compose": {
+    "managerFilePatterns": [
+      "/^hosts/[^/]+/compose/[^/]+\\.ya?ml$/"
+    ]
+  },
+  "schedule": [
+    "at any time"
+  ],
+  "automerge": false,
+  "prConcurrentLimit": 10,
+  "prHourlyLimit": 0,
+  "labels": [
+    "renovate",
+    "needs-agent-review"
+  ],
+  "packageRules": [
+    {
+      "description": "One monthly MR for every non-major update that isn't in a group below (first Monday; run.sh skips the other Mondays). Wintermute reviews it and posts a recommendation before a human merges.",
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pinDigest"
+      ],
+      "groupName": "monthly container updates",
+      "groupSlug": "monthly-containers"
+    },
+    {
+      "description": "Authentik: its own MR. Releases must not be skipped (latest patch of each YYYY.M in turn; 2026.8+ refuses skips), so approve one release at a time, read its release notes, and back up Postgres first: authentik can't downgrade.",
+      "matchPackageNames": [
+        "ghcr.io/goauthentik/server"
+      ],
+      "groupName": "authentik",
+      "addLabels": [
+        "careful"
+      ]
+    },
+    {
+      "description": "GitLab: its own MR, never in the monthly batch. hosts/gitlab/compose/gitlab.yml is a tracking copy (no deploy job); the upgrade is done by hand on LXC 102 through GitLab's required upgrade stops, backup first. Majors still wait on the dashboard.",
+      "matchPackageNames": [
+        "gitlab/gitlab-ce"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pinDigest"
+      ],
+      "groupName": "gitlab",
+      "addLabels": [
+        "careful",
+        "manual-deploy"
+      ]
+    },
+    {
+      "description": "linuxserver tags are <app version>-ls<build> (qBittorrent adds _v<libtorrent>; the -ls part is required, which also keeps out old tags like 20.04.1). Docker versioning reads -lsNNN as a compatibility suffix and never offers an update (or skips qBittorrent's tag outright), so parse them.",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "/^lscr\\.io/linuxserver//",
+        "/^ghcr\\.io/linuxserver//",
+        "/^linuxserver//"
+      ],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)(?:\\.(?<build>\\d+))?(?:_v[\\d.]+)?-ls(?<revision>\\d+)$"
+    },
+    {
+      "description": "searxng tags are <date>-<commit>; the commit part made every tag look incompatible. The year is the major, so January's first update waits on the dashboard.",
+      "matchPackageNames": [
+        "searxng/searxng"
+      ],
+      "versioning": "regex:^(?<major>\\d{4})\\.(?<minor>\\d+)\\.(?<patch>\\d+)-[0-9a-f]+$"
+    },
+    {
+      "description": "Traefik fronts every public site: its own MR, check the sites after the deploy.",
+      "matchPackageNames": [
+        "traefik"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pinDigest"
+      ],
+      "groupName": "traefik",
+      "addLabels": [
+        "careful"
+      ]
+    },
+    {
+      "description": "Jellyfin migrates its database on upgrade: its own MR, snapshot jf (update-window-guest snapshot) before merging.",
+      "matchPackageNames": [
+        "jellyfin/jellyfin"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pinDigest"
+      ],
+      "groupName": "jellyfin",
+      "addLabels": [
+        "careful"
+      ]
+    },
+    {
+      "description": "alpine runs wg-proton, jf's VPN path (WireGuard tools installed at start): its own MR, check qBit's handshake after.",
+      "matchPackageNames": [
+        "alpine"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pinDigest"
+      ],
+      "groupName": "wg-proton alpine",
+      "addLabels": [
+        "careful"
+      ]
+    },
+    {
+      "description": "python runs our own scripts (Traefik's `who`, monitoring's lab-activity): a minor can break them, so its own MR.",
+      "matchPackageNames": [
+        "python"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pinDigest"
+      ],
+      "groupName": "python",
+      "addLabels": [
+        "careful"
+      ]
+    },
+    {
+      "description": "qBittorrent ships libtorrent too; ~530 torrents' resume data: its own MR.",
+      "matchPackageNames": [
+        "lscr.io/linuxserver/qbittorrent"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pinDigest"
+      ],
+      "groupName": "qbittorrent",
+      "addLabels": [
+        "careful"
+      ]
+    },
+    {
+      "description": "Everything that deploys to wolverine (MetaVersig's node: monitoring LXC 302, Home Assistant 303, its tunnel connector 305) goes in its own MR, for MetaVersig to review and merge. Deploys only recreate containers; nothing here restarts the node or pfSense. Last non-major rule, so it wins over the careful groups.",
+      "matchFileNames": [
+        "hosts/monitoring/**",
+        "hosts/home-assistant/**",
+        "hosts/cf-tunnel/**"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pinDigest"
+      ],
+      "groupName": "wolverine container updates",
+      "groupSlug": "wolverine-containers",
+      "addLabels": [
+        "wolverine"
+      ]
+    },
+    {
+      "description": "Tier 1 (5-Decisions/2026-12-02_container-update-tiers): these images float on a version-family tag and the Tuesday update window pulls them, with a health check and rollback. So no MRs for their minor/patch/digest updates; their majors still wait on the dashboard (rule below). Keep this list in step with the services labelled lab.update-tier=1.",
+      "matchPackageNames": [
+        "postgres",
+        "mariadb",
+        "couchdb",
+        "redis",
+        "nginxinc/nginx-unprivileged",
+        "ghcr.io/gethomepage/homepage",
+        "ghcr.io/flaresolverr/flaresolverr",
+        "prom/pushgateway",
+        "prompve/prometheus-pve-exporter",
+        "eclipse-mosquitto"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pinDigest"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Major versions never open an MR on their own: they wait on the dashboard issue until someone ticks them (after Wintermute's review). Database majors (postgres, mariadb, redis) need a dump/restore plan first.",
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "addLabels": [
+        "major"
+      ],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Game servers: off for now. Merging a compose change runs `docker compose up -d`, which starts a stopped server. Enable once the deploy skips stopped stacks.",
+      "matchFileNames": [
+        "hosts/gaminghub/compose/**",
+        "hosts/wolverine-games/compose/**"
+      ],
+      "enabled": false
+    }
+  ],
+  "dependencyDashboard": true,
+  "dependencyDashboardTitle": "Renovate: pending updates (majors need approval)",
+  "timezone": "America/Denver"
+}

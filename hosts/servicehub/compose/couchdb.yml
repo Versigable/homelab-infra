@@ -11,7 +11,9 @@ name: couchdb
 
 services:
   couchdb:
-    image: couchdb:3
+    image: couchdb:3.5  # tier 1: updated in the Tuesday window (5-Decisions/2026-12-02_container-update-tiers)
+    pull_policy: missing
+    labels: {lab.update-tier: "1"}
     container_name: couchdb
     restart: unless-stopped
     user: "5984:5984"

@@ -2,7 +2,9 @@ name: n8n
 
 services:
   db:
-    image: postgres:16-alpine
+    image: postgres:16-alpine  # tier 1: updated in the Tuesday window (5-Decisions/2026-12-02_container-update-tiers)
+    pull_policy: missing
+    labels: {lab.update-tier: "1"}
     container_name: n8n-db
     restart: unless-stopped
     environment:

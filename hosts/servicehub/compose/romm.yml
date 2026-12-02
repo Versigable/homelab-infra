@@ -2,7 +2,9 @@ name: romm
 
 services:
   romm-db:
-    image: mariadb:11
+    image: mariadb:11.8  # tier 1: updated in the Tuesday window (5-Decisions/2026-12-02_container-update-tiers)
+    pull_policy: missing
+    labels: {lab.update-tier: "1"}
     container_name: romm-db
     restart: unless-stopped
     user: "995:1002"

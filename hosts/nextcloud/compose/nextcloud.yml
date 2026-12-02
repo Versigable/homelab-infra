@@ -32,7 +32,9 @@ x-nextcloud: &nextcloud
 
 services:
   db:
-    image: postgres:18.6-alpine
+    image: postgres:18-alpine  # tier 1: updated in the Tuesday window (5-Decisions/2026-12-02_container-update-tiers)
+    pull_policy: missing
+    labels: {lab.update-tier: "1"}
     container_name: nextcloud-db
     restart: unless-stopped
     logging: *logging
@@ -55,7 +57,9 @@ services:
 
   redis:
     # Follows Redis 7 (fixes only) on each deploy's pull; Redis 8 waits on the Renovate dashboard.
-    image: redis:7-alpine
+    image: redis:7-alpine  # tier 1: updated in the Tuesday window (5-Decisions/2026-12-02_container-update-tiers)
+    pull_policy: missing
+    labels: {lab.update-tier: "1"}
     container_name: nextcloud-redis
     restart: unless-stopped
     logging: *logging
@@ -109,7 +113,9 @@ services:
     depends_on: [app]
 
   web:
-    image: nginxinc/nginx-unprivileged:1.30.5-alpine
+    image: nginxinc/nginx-unprivileged:1.30-alpine  # tier 1: updated in the Tuesday window (5-Decisions/2026-12-02_container-update-tiers)
+    pull_policy: missing
+    labels: {lab.update-tier: "1"}
     container_name: nextcloud-web
     restart: unless-stopped
     logging: *logging
