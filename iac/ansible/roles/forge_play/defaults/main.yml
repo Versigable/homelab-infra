@@ -32,6 +32,11 @@ forge_play_games:
 forge_play_width: 1920
 forge_play_height: 1080
 forge_play_mem_limit: 3g
+# Tasks (processes and threads) per play container. A session used 113 on 2026-12-02 (game,
+# compositor, Selkies, PulseAudio); recording and a viewer add some. The cap is there so a
+# runaway (the watchdog's relaunch loop that day: 125 copies of the game, the Forge's load at
+# 140) stops at a few copies instead of taking every CPU from the other sessions.
+forge_play_pids_limit: 1024
 
 # Docker bridges whose containers may only answer their stream (the host firewall above).
 # group_vars/studio_forge.yml adds the other lanes' bridges.

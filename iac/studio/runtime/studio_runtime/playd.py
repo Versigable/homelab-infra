@@ -220,10 +220,15 @@ class Playd:
             log(f"{sid}: the hub asked to open {str(s.get('open'))[:60]!r}; opening the game")
             target = "game"
         autostart = os.path.join(sdir, "autostart")
+        # No exec: the image's watchdog (RESTART_APP) knows the game is running only while this
+        # script's `sh` is, so the shell has to stay as the game's parent. With exec the shell was
+        # gone at once; the watchdog then mostly never saw it and never watched, but when it did
+        # catch it, it started a new copy every second (2026-12-02: 125 copies in one session).
         with open(autostart, "w", encoding="utf-8") as f:
             f.write("#!/bin/sh\n# forge-playd: the session's game; RESTART_APP brings it back if it exits.\n"
+                    "# No exec: the watchdog looks for this script's shell (see forge-playd's start()).\n"
                     f"mkdir -p {STUDIO_OUT}\n"
-                    f"exec env STUDIO_OUT={STUDIO_OUT} /game/{shlex.quote(exe)} {self.cfg['player_args']} "
+                    f"env STUDIO_OUT={STUDIO_OUT} /game/{shlex.quote(exe)} {self.cfg['player_args']} "
                     f"-studio-open {shlex.quote(target)} -logFile /config/player.log\n")
         os.chmod(autostart, 0o755)
         name = f"play-s{slot}"
@@ -232,6 +237,7 @@ class Playd:
         argv = ["run", "-d", "--name", name, "--label", f"{LABEL}={sid}", "--label", f"studio.slot={slot}",
                 "--runtime", "nvidia", "--gpus", "all", "--network", c["network"],
                 "--shm-size", "1g", "--memory", c["mem_limit"], "--memory-swap", c["mem_limit"],
+                "--pids-limit", str(c.get("pids_limit", 1024)),
                 "--tmpfs", "/config:uid=1000,gid=1000,mode=0755,size=1g",
                 "-v", f"{build}:/game:ro", "-v", f"{autostart}:/defaults/autostart_wayland:ro",
                 "-p", f"{c['host_ip']}:{c['base_port'] + slot}:{WEB_PORT}"]
