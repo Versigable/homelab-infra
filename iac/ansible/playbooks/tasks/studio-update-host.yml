@@ -1,0 +1,262 @@
+# One studio host's turn in playbooks/studio-update.yml: is it in use, apt, a reboot if asked, and
+# the result on the runner (<report dir>/<host>.json) whatever happened.
+#
+# A host that can't be reached is reported (error "unreachable") and the run goes on: a cell that's
+# switched off shouldn't hold up the others. Any other failure stops the run.
+- name: Fresh start for this host's result
+  ansible.builtin.set_fact:
+    studio_update_dir: "{{ studio_update_report_dir | default(lookup('ansible.builtin.env', 'HOME') ~ '/studio-update') }}"
+    studio_update_result:
+      host: "{{ inventory_hostname }}"
+      action: "{{ studio_update_action }}"
+      started: "{{ now(utc=true).strftime('%Y-%m-%dT%H:%M:%SZ') }}"
+      busy: []
+      unreachable: []
+      upgraded: false
+      rebooted: false
+      error: ""
+
+# Which hosts answer: this one or, for the hub and studio-gw, every studio host. wait_for_connection
+# fails (rather than leaving the host unreachable, which would end the run) when one doesn't.
+- name: Which hosts answer
+  ansible.builtin.wait_for_connection:
+    timeout: 30
+  delegate_to: "{{ item }}"
+  loop: "{{ (groups['studio_gw'] + groups['studio_private']) if studio_update_shared | default(false) else [inventory_hostname] }}"
+  register: studio_update_reach
+  ignore_errors: true
+
+# Another host that can't be reached isn't in use through the studio, so it isn't a reason to wait.
+- name: Unreachable hosts
+  ansible.builtin.set_fact:
+    studio_update_result: >-
+      {{ studio_update_result | combine({'unreachable': studio_update_reach.results
+         | selectattr('failed') | map(attribute='item') | list}) }}
+
+# Cells: an agent job, a Slack desk turn or a warm editor running, the browser terminal open (a
+# connection to ttyd, whose port is in its unit), or someone logged in on a terminal. The Forge: a
+# play session's container (label studio.session, forge-playd). The ansible user's own connection
+# has no tty, so `who` doesn't list it. Checked now, at this host's turn.
+- name: What's in use
+  ansible.builtin.shell: |
+    set -o pipefail
+    systemctl list-units --state=active --plain --no-legend \
+      'studio-job-*.service' 'studio-desk-turn-*.service' 'studio-editor-*.service' \
+      | awk '{print "unit " $1}'
+    unit=/etc/systemd/system/studio-term.service
+    if [ -e "$unit" ]; then
+      port=$(sed -n 's/.*--port \([0-9]*\).*/\1/p' "$unit")
+      n=$(ss -Htn state established "( sport = :$port )" | wc -l)
+      [ "$n" -eq 0 ] || echo "browser terminal open ($n)"
+    fi
+    if command -v docker >/dev/null; then
+      docker ps -q --filter label=studio.session | sed 's/^/play session /'
+    fi
+    who | awk '$1 != "ansible" {print "login " $1 " on " $2}'
+  args:
+    executable: /bin/bash
+  delegate_to: "{{ item }}"
+  loop: "{{ studio_update_reach.results | rejectattr('failed') | map(attribute='item') | list }}"
+  register: studio_update_use
+  changed_when: false
+
+- name: Busy reasons, by host
+  ansible.builtin.set_fact:
+    studio_update_result: >-
+      {{ studio_update_result | combine({'busy': studio_update_result.busy
+         + (item.stdout_lines | map('regex_replace', '^', item.item ~ ': ') | list)}) }}
+  loop: "{{ studio_update_use.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: This host
+  when: inventory_hostname not in studio_update_result.unreachable
+  vars:
+    studio_update_pending_cmd: >-
+      apt-get -s -o Debug::NoLocking=1 dist-upgrade
+      | awk '/^Inst /{n++} /^Inst .*-security/{s++} END{print n+0, s+0}'
+  block:
+    - name: Package lists
+      ansible.builtin.apt:
+        update_cache: true
+
+    - name: Pending updates (all, security)
+      ansible.builtin.shell: "set -o pipefail; {{ studio_update_pending_cmd }}"
+      args:
+        executable: /bin/bash
+      register: studio_update_before
+      changed_when: false
+
+    - name: Held packages
+      ansible.builtin.command: apt-mark showhold
+      register: studio_update_holds
+      changed_when: false
+
+    - name: What's pending
+      ansible.builtin.set_fact:
+        studio_update_result: >-
+          {{ studio_update_result | combine({
+               'pending_before': studio_update_before.stdout.split()[0] | int,
+               'security_before': studio_update_before.stdout.split()[1] | int,
+               'held': studio_update_holds.stdout_lines}) }}
+
+    - name: Upgrade
+      when:
+        - studio_update_action == 'upgrade'
+        - not studio_update_result.busy
+        - studio_update_result.pending_before > 0
+      block:
+        # Running containers by name (only the Forge has Docker).
+        - name: Containers running before
+          ansible.builtin.shell: &studio-update-containers |
+            set -o pipefail
+            if command -v docker >/dev/null; then
+              docker ps --format '{% raw %}{{.Names}}{% endraw %}' | sort
+            fi
+          args:
+            executable: /bin/bash
+          register: studio_update_containers_before
+          changed_when: false
+
+        # Holds stay held (no allow_change_held_packages); local config files are kept.
+        - name: Dist-upgrade
+          ansible.builtin.apt:
+            upgrade: dist
+            dpkg_options: force-confdef,force-confold
+          register: studio_update_apt
+
+        - name: Upgraded
+          ansible.builtin.set_fact:
+            studio_update_result: "{{ studio_update_result | combine({'upgraded': studio_update_apt is changed}) }}"
+
+        - name: Every container that was running is running again
+          ansible.builtin.shell: *studio-update-containers
+          args:
+            executable: /bin/bash
+          register: studio_update_containers_after
+          changed_when: false
+          until: studio_update_containers_before.stdout_lines | difference(studio_update_containers_after.stdout_lines) | length == 0
+          retries: 12
+          delay: 10
+
+    - name: Pending after
+      ansible.builtin.shell: "set -o pipefail; {{ studio_update_pending_cmd }}"
+      args:
+        executable: /bin/bash
+      register: studio_update_after
+      changed_when: false
+
+    - name: Reboot needed?
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+      register: studio_update_reboot_flag
+
+    # The Forge's NVIDIA module is built by DKMS: booting a kernel it wasn't built for leaves the
+    # Forge without its GPU. Elsewhere there's no DKMS module and nothing to check.
+    - name: DKMS modules built for the newest kernel
+      ansible.builtin.shell: |
+        set -o pipefail
+        command -v dkms >/dev/null || { echo yes; exit 0; }
+        k=$(linux-version list | linux-version sort | tail -n 1)
+        if dkms status -k "$k" | grep -q ': installed'; then echo yes; else echo "no ($k)"; fi
+      args:
+        executable: /bin/bash
+      register: studio_update_dkms
+      changed_when: false
+
+    - name: Reboot state
+      ansible.builtin.set_fact:
+        studio_update_result: >-
+          {{ studio_update_result | combine({
+               'pending_after': studio_update_after.stdout.split()[0] | int,
+               'security_after': studio_update_after.stdout.split()[1] | int,
+               'reboot_required': studio_update_reboot_flag.stat.exists,
+               'reboot_safe': studio_update_dkms.stdout}) }}
+
+    - name: Reboot
+      when:
+        - studio_update_action == 'reboot'
+        - studio_update_result.reboot_required
+        - not studio_update_result.busy
+      block:
+        - name: The newest kernel has its DKMS modules
+          ansible.builtin.assert:
+            that: studio_update_result.reboot_safe == 'yes'
+            fail_msg: "DKMS modules missing for the newest kernel: {{ studio_update_result.reboot_safe }}. Not rebooting."
+
+        - name: Containers running before
+          ansible.builtin.shell: *studio-update-containers
+          args:
+            executable: /bin/bash
+          register: studio_update_containers_before
+          changed_when: false
+
+        - name: Reboot
+          ansible.builtin.reboot:
+            reboot_timeout: 900
+
+        - name: Rebooted
+          ansible.builtin.set_fact:
+            studio_update_result: "{{ studio_update_result | combine({'rebooted': true}) }}"
+
+        # The systemd module can't wait for the boot or list failed units.
+        - name: Boot finished  # noqa: command-instead-of-module
+          ansible.builtin.command: systemctl is-system-running --wait
+          register: studio_update_system
+          changed_when: false
+          failed_when: studio_update_system.stdout not in ['running', 'degraded']
+
+        - name: Failed units, if any  # noqa: command-instead-of-module
+          ansible.builtin.command: systemctl list-units --failed --plain --no-legend
+          register: studio_update_failed_units
+          changed_when: false
+
+        - name: Boot state
+          ansible.builtin.set_fact:
+            studio_update_result: >-
+              {{ studio_update_result | combine({
+                   'system': studio_update_system.stdout,
+                   'failed_units': studio_update_failed_units.stdout_lines | map('split') | map('first') | list}) }}
+
+        - name: Every container that was running is running again
+          ansible.builtin.shell: *studio-update-containers
+          args:
+            executable: /bin/bash
+          register: studio_update_containers_after
+          changed_when: false
+          until: studio_update_containers_before.stdout_lines | difference(studio_update_containers_after.stdout_lines) | length == 0
+          retries: 12
+          delay: 10
+
+  rescue:
+    - name: What failed
+      ansible.builtin.set_fact:
+        studio_update_result: >-
+          {{ studio_update_result | combine({'error': (ansible_failed_task.name | default('unreachable')) ~ ': '
+             ~ (ansible_failed_result.msg | default('no connection')) | truncate(300)}) }}
+
+- name: Unreachable
+  ansible.builtin.set_fact:
+    studio_update_result: "{{ studio_update_result | combine({'error': 'unreachable'}) }}"
+  when: inventory_hostname in studio_update_result.unreachable
+
+- name: The result's directory, on the runner
+  ansible.builtin.file:
+    path: "{{ studio_update_dir }}"
+    state: directory
+    mode: "0755"
+  delegate_to: localhost
+  become: false
+
+- name: The result, on the runner
+  ansible.builtin.copy:
+    content: "{{ studio_update_result | combine({'finished': now(utc=true).strftime('%Y-%m-%dT%H:%M:%SZ')}) | to_nice_json }}\n"
+    dest: "{{ studio_update_dir }}/{{ inventory_hostname }}.json"
+    mode: "0644"
+  delegate_to: localhost
+  become: false
+
+- name: Stop the run on a failure
+  ansible.builtin.fail:
+    msg: "{{ studio_update_result.error }}"
+  when: studio_update_result.error not in ['', 'unreachable']

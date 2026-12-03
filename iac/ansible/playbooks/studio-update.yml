@@ -1,0 +1,65 @@
+# Updates for the studio's VMs, from the studio's own runner (iac-runner, tag iac-studio): jobs
+# studio-update, studio-update-now and studio-reboot in .gitlab-ci.yml. Not part of site.yml.
+# Vault: 1-Projects/game-studio-platform/notes/studio-updates-proposal.
+#   iac.sh play studio-update.yml -e studio_update_action=<action> -e studio_update_report_dir=<dir>
+#
+#   report   apt lists refreshed, what's pending and whether a reboot is needed; nothing installed
+#   upgrade  apt dist-upgrade on each host that isn't busy; never reboots
+#   reboot   reboots the hosts that need it and aren't busy (a person presses it; no schedule does)
+#
+# The upgrade keeps every hold: Claude Code and the Unity CLI (studio_cell), the NVIDIA driver and
+# toolkit (forge_gpu), Docker Engine and Compose (docker). Those move only by MR. containerd.io
+# isn't held, so on the Forge an upgrade can restart its containers: they're checked afterwards.
+#
+# One host at a time, in an order that keeps the studio usable: cells, hub, Forge, studio-gw last
+# (the studio's only way out). A host in use is skipped and the result says why. Any failure stops
+# the run before the next host.
+#
+# Each host's result is written to <report dir>/<host>.json on the runner, which CI keeps as the
+# job's artifact; the lab's update window reads it from there (update-window-studio on wintermute).
+# So nothing in the studio talks to the lab: the runner, in the lab, connects in.
+
+# One play per kind of host, in this order; each host's turn is tasks/studio-update-host.yml. The hub
+# serves every play stream and job upload, and studio-gw is every host's way out: each counts as
+# busy while any studio host is. any_errors_fatal ends the whole run at the first failure.
+- name: Cells
+  hosts: studio_cell
+  serial: 1
+  any_errors_fatal: true
+  become: true
+  gather_facts: false
+  tasks: &studio-update-turn
+    - name: Known action
+      ansible.builtin.assert:
+        that: studio_update_action in ['report', 'upgrade', 'reboot']
+        fail_msg: "studio_update_action must be report, upgrade or reboot"
+    - name: This host's turn
+      ansible.builtin.include_tasks: tasks/studio-update-host.yml
+
+- name: Hub
+  hosts: studio_hub
+  serial: 1
+  any_errors_fatal: true
+  become: true
+  gather_facts: false
+  vars:
+    studio_update_shared: true
+  tasks: *studio-update-turn
+
+- name: Forge
+  hosts: studio_forge
+  serial: 1
+  any_errors_fatal: true
+  become: true
+  gather_facts: false
+  tasks: *studio-update-turn
+
+- name: Studio-gw, last
+  hosts: studio_gw
+  serial: 1
+  any_errors_fatal: true
+  become: true
+  gather_facts: false
+  vars:
+    studio_update_shared: true
+  tasks: *studio-update-turn

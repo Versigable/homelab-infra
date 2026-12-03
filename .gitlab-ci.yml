@@ -2,7 +2,7 @@ stages:
   - deploy
   - maintenance
 
-# Scheduled pipelines run only maintenance jobs (Renovate). Every deploy rule says
+# Scheduled pipelines run only maintenance jobs (Renovate, studio-update). Every deploy rule says
 # `$CI_PIPELINE_SOURCE != "schedule"` because `changes:` counts as true in a scheduled
 # pipeline: without it, the weekly schedule would redeploy every service and start every
 # stopped game server.
@@ -643,6 +643,52 @@ iac-studio-all:
       when: manual
       allow_failure: true
 
+# Updates for the studio's VMs (iac/ansible/playbooks/studio-update.yml; vault:
+# 1-Projects/game-studio-platform/notes/studio-updates-proposal), on the same runner, so the lab
+# has no other way in and nothing in the studio talks to the lab. Weekly from a pipeline schedule
+# on main (Tuesday 03:30 America/Denver, cron 30 3 * * 2) with STUDIO_UPDATE_ACTION=upgrade:
+# hosts in use are skipped, nothing reboots. A reboot is the studio-reboot button. Each host's
+# result is the job's artifact (studio-update/<host>.json), which the lab's Tuesday 04:30 window
+# reads (update-window-studio on wintermute) and alerts on.
+# The action is checked here and again by the playbook: report, upgrade or reboot, nothing else.
+.studio-update:
+  extends: .iac-studio
+  stage: maintenance
+  script:
+    - action=${STUDIO_UPDATE_JOB_ACTION:-${STUDIO_UPDATE_ACTION:-}}
+    - case "$action" in report|upgrade|reboot) ;; *) echo "unknown studio update action '$action'"; exit 1 ;; esac
+    - bash iac/scripts/iac.sh play studio-update.yml -e "studio_update_action=$action" -e "studio_update_report_dir=$CI_PROJECT_DIR/studio-update"
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - studio-update/
+
+studio-update:
+  extends: .studio-update
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_BRANCH == "main" && $STUDIO_UPDATE_ACTION =~ /^(report|upgrade)$/'
+
+# By hand, from any main pipeline (the scheduled one included). A schedule's STUDIO_UPDATE_ACTION
+# would override a job variable of the same name, hence STUDIO_UPDATE_JOB_ACTION.
+studio-update-now:
+  extends: .studio-update
+  variables:
+    STUDIO_UPDATE_JOB_ACTION: upgrade
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" && ($CI_PIPELINE_SOURCE != "schedule" || $STUDIO_UPDATE_ACTION)'
+      when: manual
+      allow_failure: true
+
+studio-reboot:
+  extends: .studio-update
+  variables:
+    STUDIO_UPDATE_JOB_ACTION: reboot
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main" && ($CI_PIPELINE_SOURCE != "schedule" || $STUDIO_UPDATE_ACTION)'
+      when: manual
+      allow_failure: true
+
 # ============================================================
 # cf-tunnel: cloudflared replicas, LXC 117 (phoenix, runner 18) and LXC 118 (rogue,
 # runner 19), built by iac/. Same files on both; each job deploys its own guest.
@@ -721,4 +767,5 @@ renovate:
   script:
     - bash hosts/renovate/scripts/run.sh
   rules:
-    - if: '$CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_BRANCH == "main"'
+    # Not the studio's update schedule (studio-update), which sets STUDIO_UPDATE_ACTION.
+    - if: '$CI_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_BRANCH == "main" && $STUDIO_UPDATE_ACTION == null'
