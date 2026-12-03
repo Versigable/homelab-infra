@@ -134,6 +134,31 @@ services:
     networks: [monitoring-net]
     logging: *logging
 
+  # Appliance versions: installed vs newest release for appliances that are
+  # updated by hand (pfSense first), every 6 h; alerts in the updates-overdue
+  # group. pfSense is read through pfrest with a read-only key (user
+  # `monitoring`, allowed from 10.1.0.5 only), over a connection pinned to the
+  # webConfigurator's self-signed certificate. Same image and style as
+  # lab-activity. Vault: 1-Projects/update-cadence (section 4).
+  appliance-versions:
+    image: python:3.15.2-alpine3.23
+    container_name: appliance-versions
+    restart: unless-stopped
+    user: "65534:65534"
+    command: ["python", "/app/exporter.py"]
+    environment:
+      PFSENSE_HOST: 10.1.0.1
+      # SHA-256 of pfSense's GUI certificate (RSA 2048, valid to 2027-04-18).
+      # A new certificate fails the check on purpose; verify it in the UI first.
+      PFSENSE_CERT_SHA256: 07006281863daffe47c6b4c062f7a77e5b8fb3ea951ed8ddba066e0fa624f0ef
+      PFSENSE_KEY_FILE: /run/secrets/appliance-versions/pfsense_key
+    volumes:
+      - ../config/appliance-versions:/app:ro
+      # pfrest key (read-only), 0400 for uid 65534; see deploy.sh
+      - ../secrets/appliance-versions:/run/secrets/appliance-versions:ro
+    networks: [monitoring-net]
+    logging: *logging
+
   # External heartbeat sidecar — the "monitor of last resort". See
   # 5-Decisions/2026-05-02_monitoring-stack-shape for the rationale.
   #

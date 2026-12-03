@@ -168,6 +168,17 @@ scrape_configs:
     static_configs:
       - targets: ['lab-activity:9469']
 
+  # ============================================================
+  # Appliance versions (hand-updated appliances vs their newest release;
+  # vault 1-Projects/update-cadence, section 4). First: pfSense on wolverine.
+  # ============================================================
+  # The exporter checks every 6 h in the background; a scrape only reads the
+  # last result, so it's instant.
+  - job_name: 'appliance-versions'
+    scrape_interval: 60s
+    static_configs:
+      - targets: ['appliance-versions:9470']
+
   # storm's Home Assistant pushes sensor readings to the Pushgateway (storm
   # can reach the lab, not the other way round). honor_labels keeps the
   # pushed job/instance labels instead of this job's.
