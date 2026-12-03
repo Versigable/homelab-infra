@@ -110,6 +110,13 @@ WHO_TMP="$(mktemp)"
 trap 'rm -f "${TMP_ENV}" "${WHO_TMP}"' EXIT
 sops -d --input-type dotenv --output-type dotenv "${WHO_SOPS}" > "${WHO_TMP}"
 grep -qE '^AUTHENTIK_TOKEN=' "${WHO_TMP}" || die "decrypted who env empty/invalid"
+# RomM's reader account (users:read only), in its own file so it could be encrypted to this
+# host's key without decrypting who.env.sops. Appended when present.
+WHO_ROMM_SOPS="${REPO_DIR}/hosts/traefik/secrets/who-romm.env.sops"
+if [[ -f "${WHO_ROMM_SOPS}" ]]; then
+  sops -d --input-type dotenv --output-type dotenv "${WHO_ROMM_SOPS}" >> "${WHO_TMP}"
+  grep -qE '^ROMM_PASSWORD=.' "${WHO_TMP}" || die "decrypted who-romm env empty/invalid"
+fi
 echo "WHO_CODE_SHA=$(cat "${REPO_CFG_DIR}/who/"* | sha256sum | cut -d' ' -f1)" >> "${WHO_TMP}"
 sudo /usr/bin/install -m 0600 -o root -g root "${WHO_TMP}" "${LIVE_STACK_DIR}/who.env"
 sudo /usr/bin/install -d -m 0755 -o root -g root "$(dirname "${LIVE_STACK_DIR}")/data/traefik-logs"
