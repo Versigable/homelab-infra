@@ -1,7 +1,8 @@
 #!/usr/bin/with-contenv bash
 # Runs as root on every container start (LinuxServer custom-cont-init.d), before
-# svc-broker starts. Pins the internal resolution of three RetroArch cores by adding
-# the options below to the romm-broker's platform table, in the container layer.
+# svc-broker starts. Pins the internal resolution of three RetroArch cores, and Dreamcast's
+# per-game memory cards, by adding the options below to the romm-broker's platform table,
+# in the container layer.
 #
 # Why here and not in a config file: the broker rewrites its core options file
 # (/config/.retroarch/broker-core-options.cfg) at every launch with only the options its
@@ -14,6 +15,14 @@
 #   n64  Mupen64Plus-Next 640x480 -> 1440x1080   Mario Kart 64, Jet Force Gemini: 60 FPS
 #   psx  SwanStation      1x -> 4x               Crash Bandicoot 2: 60 FPS, GPU as before
 # The stream is 1920x1080, so a 4:3 picture is 1440x1080: more than that is thrown away.
+#
+# Dreamcast memory cards (2026-12-03): the broker's own table pins
+# `flycast_per_content_vmus`, but the libretro Flycast core names that option
+# `reicast_per_content_vmus`, so it stayed `disabled`. Every game then saved to one shared
+# set of cards per station (system/dc/vmu_save_A1.bin ... D1.bin), which the save archive
+# never carries: in-game saves didn't reach RomM and were shared by everyone who played on
+# that station (RomM's Dreamcast saves held only states). With "All VMUs" the core keeps
+# each game's cards as saves/Flycast/<game>.A1.bin ..., inside the per-game save archive.
 #
 # A platform is skipped, with a log line, when the table no longer maps it to the core
 # the option belongs to. If the table can't be read or doesn't parse, it's left as it is.
@@ -28,12 +37,13 @@ import tempfile
 from pathlib import Path
 
 TAG = "[retroarch-upscale]"
-# platform: (core the option belongs to, option key, value)
-PINS = {
-    "dc": ("flycast", "reicast_internal_resolution", "1440x1080"),
-    "n64": ("mupen64plus_next", "mupen64plus-43screensize", "1440x1080"),
-    "psx": ("swanstation", "swanstation_GPU_ResolutionScale", "4"),
-}
+# (platform, core the option belongs to, option key, value)
+PINS = [
+    ("dc", "flycast", "reicast_internal_resolution", "1440x1080"),
+    ("dc", "flycast", "reicast_per_content_vmus", "All VMUs"),
+    ("n64", "mupen64plus_next", "mupen64plus-43screensize", "1440x1080"),
+    ("psx", "swanstation", "swanstation_GPU_ResolutionScale", "4"),
+]
 table = Path(sys.argv[1])
 try:
     text = table.read_text(encoding="utf-8")
@@ -45,7 +55,7 @@ except (OSError, ValueError) as exc:
     raise SystemExit(0)
 
 changed = []
-for platform, (core, key, value) in PINS.items():
+for platform, core, key, value in PINS:
     info = platforms.get(platform)
     if not isinstance(info, dict) or info.get("core") != core:
         found = info.get("core") if isinstance(info, dict) else None
