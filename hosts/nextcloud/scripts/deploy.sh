@@ -176,6 +176,10 @@ compose_up() {
     # The project has its own name (name: nextcloud), so --remove-orphans only
     # touches this stack.
     sudo /usr/bin/docker compose up -d --remove-orphans
+    # nginx resolves "app" in its upstream block once, at start. When an update
+    # recreates app but not web, web keeps the old IP and returns 502 until it
+    # reloads (2026-12-03, !365). Reloading is harmless when nothing changed.
+    sudo /usr/bin/docker exec nextcloud-web nginx -s reload
     sudo /usr/bin/docker compose ps
   )
 }
