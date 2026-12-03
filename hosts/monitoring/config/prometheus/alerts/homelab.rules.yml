@@ -551,3 +551,45 @@ groups:
             iac-pve-restart-check hasn't written its metrics for 3+ hours, so
             neither the Tuesday run nor GuestRestartOverdue can see restarts. On
             the node: `systemctl status iac-pve-restart-check.timer iac-pve-restart-check.service`.
+
+      # Appliances: updated by hand, never by the Tuesday run (update-cadence
+      # section 4). The appliance-versions exporter on this LXC compares what's
+      # installed with the newest release every 6 h. First appliance: pfSense on
+      # wolverine (VM 300), MetaVersig's router; router downtime needs his OK, so
+      # alertmanager also emails him on appliance="pfsense". Same 14-day clock as
+      # the security alerts above: pfSense point releases usually carry security
+      # fixes. The `query` calls only add versions to the text.
+      - alert: ApplianceUpdateOverdue
+        expr: |-
+          min_over_time(max by (appliance, component) (appliance_update_available)[14d:1h]) > 0
+            and
+          count_over_time(max by (appliance, component) (appliance_update_available)[14d:1h]) >= 324
+        labels:
+          severity: warning
+          service: updates
+        annotations:
+          summary: "Update waiting 14+ days: {{ $labels.appliance }} {{ $labels.component }}"
+          description: |-
+            {{ $labels.appliance }} {{ $labels.component }}: a newer release has been out for 14+ days.{{ with printf `appliance_version_info{appliance="%s",component="%s"}` $labels.appliance $labels.component | query }}{{ with first . }} Installed {{ .Labels.installed }}, newest {{ .Labels.latest }}.{{ end }}{{ end }}{{ if eq $labels.appliance "pfsense" }}
+            pfSense is wolverine's router (VM 300), updated by hand: MetaVersig schedules it, since the upgrade takes the site offline for a few minutes. Runbook: vault 3-Resources/runbooks/wolverine-pfsense-upgrade.{{ if eq $labels.component "base" }}{{ with printf `appliance_upgrade_api_ready{appliance="%s"}` $labels.appliance | query }}{{ with first . }}
+            {{ if eq .Value 1.0 }}pfrest {{ .Labels.restapi_release }} has a build for {{ .Labels.target }}: reinstall it right after the upgrade.{{ else }}pfrest has no build for {{ .Labels.target }} yet: upgrading now loses the API (and this check) until one ships.{{ end }}{{ end }}{{ end }}{{ end }}{{ end }}
+
+      # A source that keeps failing. pfSense's own API is expected to fail right
+      # after every pfSense upgrade (the upgrade removes pfrest), so this is also
+      # the reminder to reinstall it.
+      - alert: ApplianceVersionCheckFailing
+        expr: |-
+          max_over_time(appliance_check_success[24h:1h]) == 0
+            and
+          count_over_time(appliance_check_success[24h:1h]) >= 22
+        labels:
+          severity: warning
+          service: updates
+        annotations:
+          summary: "Can't check {{ $labels.appliance }} versions ({{ $labels.source }}) for 24h"
+          description: |-
+            {{ if eq $labels.source "pfsense-api" }}pfSense's REST API (pfrest) hasn't answered the monitoring key for 24h.
+            Right after a pfSense upgrade that's expected: the upgrade removes the package, so reinstall it (vault runbook wolverine-pfsense-rest-api, step 9).
+            Otherwise `docker logs appliance-versions` on monitoring (LXC 302) says why: a 403 is the access list or the key's privileges; "pin mismatch" is a new web certificate (check it in the UI, then update PFSENSE_CERT_SHA256 in monitoring.yml).
+            pfrest stops working for good once Netgate removes PHP (some time after 26.10): then move this check to Netgate's own API.{{ else }}The {{ $labels.source }} release list couldn't be read for 24h (an outage or a page layout change).
+            `docker logs appliance-versions` on monitoring (LXC 302) has the error.{{ end }}

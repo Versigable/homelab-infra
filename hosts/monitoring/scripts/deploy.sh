@@ -15,7 +15,9 @@ set -euo pipefail
 # basic-auth web config, Prometheus's scrape password and the storm email
 # address in alertmanager.yml. smtp.env.sops holds Alertmanager's SMTP token
 # (Proton, alerts@ninjaprivacy.org; shared with Proxmox's `proxmox_alerting`
-# notification target), written as a 0400 file.
+# notification target), written as a 0400 file. appliance-versions.env.sops
+# holds pfSense's read-only pfrest key (user `monitoring`), a 0400 file for the
+# appliance-versions container.
 #
 # Usage:
 #   deploy.sh             — Deploy the monitoring stack
@@ -90,6 +92,7 @@ REPO_CONFIG_DIR="${REPO_DIR}/hosts/monitoring/config"
 REPO_SOPS_ENV="${REPO_DIR}/hosts/monitoring/secrets/monitoring.env.sops"
 REPO_NTFY_SOPS_ENV="${REPO_DIR}/hosts/monitoring/secrets/ntfy.env.sops"
 REPO_LA_SOPS_ENV="${REPO_DIR}/hosts/monitoring/secrets/lab-activity.env.sops"
+REPO_AV_SOPS_ENV="${REPO_DIR}/hosts/monitoring/secrets/appliance-versions.env.sops"
 REPO_PG_SOPS_ENV="${REPO_DIR}/hosts/monitoring/secrets/pushgateway.env.sops"
 REPO_SMTP_SOPS_ENV="${REPO_DIR}/hosts/monitoring/secrets/smtp.env.sops"
 REPO_AMGR_TMPL="${REPO_CONFIG_DIR}/alertmanager/alertmanager.yml.tmpl"
@@ -108,6 +111,7 @@ sudo -n /usr/bin/install --version >/dev/null 2>&1 || die "runner needs NOPASSWD
 [[ -f "${REPO_SOPS_ENV}" ]]  || die "missing encrypted env: ${REPO_SOPS_ENV}"
 [[ -f "${REPO_NTFY_SOPS_ENV}" ]] || die "missing encrypted env: ${REPO_NTFY_SOPS_ENV}"
 [[ -f "${REPO_LA_SOPS_ENV}" ]] || die "missing encrypted env: ${REPO_LA_SOPS_ENV}"
+[[ -f "${REPO_AV_SOPS_ENV}" ]] || die "missing encrypted env: ${REPO_AV_SOPS_ENV}"
 [[ -f "${REPO_SMTP_SOPS_ENV}" ]] || die "missing encrypted env: ${REPO_SMTP_SOPS_ENV}"
 [[ -f "${REPO_AMGR_TMPL}" ]] || die "missing alertmanager template: ${REPO_AMGR_TMPL}"
 [[ -d "${LIVE_HUB}" ]]       || die "missing live hub: ${LIVE_HUB} (run one-time bootstrap on the LXC)"
@@ -161,6 +165,11 @@ sync_static_configs() {
       "${LIVE_CONFIG_DIR}/lab-activity/$(basename "$f")"
   done
   shopt -u nullglob
+
+  # appliance-versions exporter: script
+  sudo /usr/bin/install -d -m 0755 -o root -g root "${LIVE_CONFIG_DIR}/appliance-versions"
+  sudo /usr/bin/install -m 0644 -o root -g root "${REPO_CONFIG_DIR}/appliance-versions/exporter.py" \
+    "${LIVE_CONFIG_DIR}/appliance-versions/exporter.py"
 
   if [[ -d "${REPO_CONFIG_DIR}/grafana/provisioning" ]]; then
     log_info "Syncing grafana provisioning"
@@ -257,6 +266,16 @@ decrypt_and_render() {
       | sed -n 's/^ALERT_SMTP_TOKEN=//p' | tr -d '\n' > "${tmp_smtp}"
     [[ -s "${tmp_smtp}" ]] || die "ALERT_SMTP_TOKEN missing in smtp.env.sops"
     sudo /usr/bin/install -m 0400 -o 65534 -g 65534 "${tmp_smtp}" "${LIVE_HUB}/secrets/alertmanager/smtp_password"
+
+    # appliance-versions: pfSense's read-only pfrest key (user `monitoring`), not in .env
+    local tmp_av
+    tmp_av="$(mktemp)"
+    trap 'rm -f "${tmp_env}" "${tmp_amgr}" "${tmp_dc}" "${tmp_nt}" "${tmp_jf}" "${tmp_pg}" "${tmp_pgweb}" "${tmp_pgpw}" "${tmp_smtp}" "${tmp_av}"' EXIT
+    sops -d --input-type dotenv --output-type dotenv "${REPO_AV_SOPS_ENV}" \
+      | sed -n 's/^PFSENSE_MONITORING_KEY=//p' | tr -d '\n' > "${tmp_av}"
+    [[ -s "${tmp_av}" ]] || die "PFSENSE_MONITORING_KEY missing in appliance-versions.env.sops"
+    sudo /usr/bin/install -d -m 0500 -o 65534 -g 65534 "${LIVE_HUB}/secrets/appliance-versions"
+    sudo /usr/bin/install -m 0400 -o 65534 -g 65534 "${tmp_av}" "${LIVE_HUB}/secrets/appliance-versions/pfsense_key"
 
     # alertmanager.yml holds no secrets, only the storm alert address, which
     # stays out of the repo because it is mirrored to GitHub.
@@ -358,5 +377,7 @@ if [[ "${GRAFANA_RESTART:-0}" == 1 ]]; then
 fi
 # lab-activity has no reload; it's stateless, so a restart picks up script edits.
 sudo /usr/bin/docker restart lab-activity >/dev/null && log_success "  ✓ lab-activity restarted"
+# appliance-versions too (stateless; a restart also runs a fresh check).
+sudo /usr/bin/docker restart appliance-versions >/dev/null && log_success "  ✓ appliance-versions restarted"
 
 log_success "🎉 Monitoring stack deployed successfully"
