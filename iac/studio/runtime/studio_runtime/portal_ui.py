@@ -843,7 +843,7 @@ def play_hero(b, what):
 def mr_page(sh, game, iid, bs, plays, titles):
     b = bs[0]
     url = out_link(b["mr_url"])
-    gitlab = f'<a class="btn sm" href="{e(url)}" rel="noopener">{icon("out")}Open in GitLab</a>' if url else ""
+    gitlab = f'<a class="btn sm" href="{e(url)}" target="_blank" rel="noopener">{icon("out")}Open in GitLab</a>' if url else ""
     linux = next((x for x in bs if x["target"] == "linux"), None)
     head = (crumbs(("Games", "/games"), (e(game), f"/g/{e(game)}"), (f"!{iid}", None))
             + f'<div class="hero slim">{game_tile(game, big=True)}<div><p class="eyebrow">{e(game)} · merge request</p>'
