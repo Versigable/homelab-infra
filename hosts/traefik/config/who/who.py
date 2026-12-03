@@ -17,14 +17,18 @@ Sources:
              fake a name on a site without forward-auth.
   authentik  event log (authorize_application, login): apps with their own
              Authentik login (Nextcloud, GitLab, ...). Read-only token.
-  jellyfin   /Sessions (now) and /Users LastActivityDate (7 days).
+  jellyfin   /Sessions (now) and /Users LastActivityDate. Every account is
+             listed, also the ones not seen in 7 days or never (FULL_ROSTER).
+  romm       /api/users username + last_active, every account (FULL_ROSTER),
+             as an account whose permission group grants only users:read.
+             RomM has its own logins, so Authentik never sees them.
   navidrome  /api/user lastAccessAt only. Never library or now-playing.
   games      Steam A2S_PLAYER names, live.
 
 Access: only through Traefik (the port isn't published) and only when
 Authentik's X-authentik-groups contains WHO_ADMIN_GROUP.
 """
-import concurrent.futures as cf, glob, gzip, html, json, os, re, socket, threading, time
+import base64, concurrent.futures as cf, glob, gzip, html, json, os, re, socket, threading, time
 import urllib.parse, urllib.request
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -39,6 +43,9 @@ TIMEOUT = 8
 ACCESS_GLOB = "/var/log/traefik/access.log*"
 DYNAMIC_DIR = "/etc/traefik/dynamic"
 SKIP_HOSTS = {"who.ninjaprivacy.org"}
+# Services whose own account list is read, so the page lists every account there, with when it
+# was last seen ("never" if not at all), not only the people seen in the last 7 days.
+FULL_ROSTER = ("Jellyfin", "RomM")
 
 _cache = {"t": 0, "data": None}
 _lock = threading.Lock()
@@ -148,17 +155,34 @@ def authentik(rows):
 
 
 # ---- jellyfin --------------------------------------------------------------
-def jellyfin(rows, now_users):
+def jellyfin(rows, now_users, roster):
     base, key = E("JELLYFIN_URL"), E("JELLYFIN_KEY")
     if not (base and key):
         raise RuntimeError("not configured")
     h = {"Authorization": f'MediaBrowser Token="{key}"'}
     for u in get_json(f"{base}/Users", h):
+        if u.get("Name"):
+            roster.setdefault("Jellyfin", set()).add(u["Name"])
         note(rows, "Jellyfin", u.get("Name"), parse_time(u.get("LastActivityDate")))
     for s in get_json(f"{base}/Sessions?activeWithinSeconds=900", h):
         if s.get("UserName"):
             now_users.setdefault("Jellyfin", set()).add(
                 s["UserName"] + (" (playing)" if s.get("NowPlayingItem") else ""))
+
+
+# ---- romm ------------------------------------------------------------------
+def romm(rows, roster):
+    """Every RomM account and its last_active (RomM updates it as the user browses or plays)."""
+    base, user, pw = E("ROMM_URL"), E("ROMM_USER"), E("ROMM_PASSWORD")
+    if not (base and user and pw):
+        raise RuntimeError("not configured")
+    h = {"Authorization": "Basic " + base64.b64encode(f"{user}:{pw}".encode()).decode()}
+    for u in get_json(f"{base}/api/users", h):
+        name = u.get("username")
+        if not name or name == user:  # not the page's own reader account
+            continue
+        roster.setdefault("RomM", set()).add(name)
+        note(rows, "RomM", name, parse_time(u.get("last_active")))
 
 
 # ---- navidrome -------------------------------------------------------------
@@ -217,10 +241,10 @@ def games(now_users):
 
 # ---- page ------------------------------------------------------------------
 def collect():
-    rows, now_users, errors = {}, {}, {}
+    rows, now_users, errors, roster = {}, {}, {}, {}
     jobs = {"Traefik log": lambda: traefik(rows), "Authentik": lambda: authentik(rows),
-            "Jellyfin": lambda: jellyfin(rows, now_users), "Navidrome": lambda: navidrome(rows),
-            "Games": lambda: games(now_users)}
+            "Jellyfin": lambda: jellyfin(rows, now_users, roster), "RomM": lambda: romm(rows, roster),
+            "Navidrome": lambda: navidrome(rows), "Games": lambda: games(now_users)}
     with cf.ThreadPoolExecutor(len(jobs)) as ex:
         futs = {k: ex.submit(v) for k, v in jobs.items()}
         for k, f in futs.items():
@@ -231,15 +255,20 @@ def collect():
     cut_now, cut_old = utcnow() - NOW_WINDOW, utcnow() - DAYS
     svc = {}
     for (service, user), seen in rows.items():
-        if seen < cut_old:
+        if seen < cut_old and service not in FULL_ROSTER:
             continue
         svc.setdefault(service, []).append((user, seen))
         if seen >= cut_now:
             now_users.setdefault(service, set()).add(user)
+    for service, users in roster.items():  # accounts never seen at all
+        seen_users = {u for u, _ in svc.get(service, [])}
+        svc.setdefault(service, []).extend((u, None) for u in users - seen_users)
     return {"svc": svc, "now": now_users, "errors": errors, "at": utcnow()}
 
 
 def ago(t):
+    if t is None:
+        return "never"
     s = int((utcnow() - t).total_seconds())
     if s < 3600:
         return f"{max(s // 60, 0)} min ago"
@@ -265,14 +294,18 @@ def render(d):
     names = sorted(set(d["svc"]) | set(d["now"]), key=lambda s: (-len(d["now"].get(s, ())), s.lower()))
     out = [f"<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
            f"<title>Who's on</title><style>{CSS}</style></head><body><main><h1>Who's on</h1>"
-           f"<p class=sub>Per service: on now (last 15 min) in green, then everyone seen in the last 7 days. "
+           f"<p class=sub>Per service: on now (last 15 min) in green, then everyone seen in the last 7 days; "
+           f"{' and '.join(FULL_ROSTER)} list every account, newest first. "
            f"As of {d['at'].strftime('%H:%M UTC')}; refreshes at most once a minute. Admins only.</p>"]
     for s in names:
         on = sorted(d["now"].get(s, ()))
+        on = [u for u in on if not any(v.startswith(u + " (") for v in on)]  # "x (playing)" covers "x"
         badge = f"<span class=pill>{len(on)} on now</span>" if on else "<span class=idle>nobody now</span>"
         items = [f"<li class=on>{html.escape(u)}</li>" for u in on]
         onbase = {u.split(" (")[0] for u in on}
-        for u, t in sorted(d["svc"].get(s, []), key=lambda x: x[1], reverse=True):
+        # Newest first; never-seen accounts (t is None) last, by name.
+        for u, t in sorted(d["svc"].get(s, []),
+                           key=lambda x: (x[1] is None, -x[1].timestamp() if x[1] else 0, x[0].lower())):
             if u not in onbase:
                 items.append(f"<li>{html.escape(u)} <span class=t>{ago(t)}</span></li>")
         out.append(f"<section class=card><h2>{html.escape(s)} {badge}</h2><ul>{''.join(items)}</ul></section>")
