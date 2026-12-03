@@ -67,6 +67,7 @@
       cache_max_bytes: "{{ forge_play_sessions_cache_max_bytes | int }}"
       state: "{{ forge_play_sessions_state }}"
       mem_limit: "{{ forge_play_mem_limit }}"
+      pids_limit: "{{ forge_play_pids_limit | int }}"
       width: "{{ forge_play_width | int }}"
       height: "{{ forge_play_height | int }}"
       player_args: "{{ forge_play_sessions_player_args }}"

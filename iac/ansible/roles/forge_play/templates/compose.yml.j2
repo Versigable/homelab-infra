@@ -38,6 +38,7 @@ x-play: &play
     - /config:uid=1000,gid=1000,mode=0755,size=1g
   mem_limit: {{ forge_play_mem_limit }}
   memswap_limit: {{ forge_play_mem_limit }}
+  pids_limit: {{ forge_play_pids_limit }}
   logging:
     driver: json-file
     options:
