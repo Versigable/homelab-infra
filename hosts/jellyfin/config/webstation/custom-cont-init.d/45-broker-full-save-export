@@ -12,31 +12,45 @@
 # (memory_card_sync in RomM's config.yml), which these platforms can't use.
 #
 # Safe because each of these emulators wipes the game's save tree before the restore
-# (clears_stale_saves = True: xemu, dolphin for Wii, azahar, ppsspp), so the tree at exit
-# holds only this player's restored files plus what the session wrote.
+# (clears_stale_saves = True: xemu, dolphin for Wii, azahar, ppsspp, and the homelab vita3k
+# launcher from 54-vita3k), so the tree at exit holds only this player's restored files plus
+# what the session wrote.
+#
+# A container restarted with an older patch from this script (a restart keeps the container
+# layer) gets its platform list rewritten to the one below.
 #
 # Remove this once upstream ships the whole tree or RomM restores a union of archives.
 # If the broker's line changes in a new image, this logs and leaves the broker as it is.
+# Optional $1: the api.py to patch (for testing on a copy).
 
-/lsiopy/bin/python3 -I - <<'PY'
+/lsiopy/bin/python3 -I - "${1:-/lsiopy/lib/python3.14/site-packages/webstation_broker/api.py}" <<'PY'
+import re
+import sys
 from pathlib import Path
 
-PLATFORMS = ("xbox", "wii", "3ds", "psp")
+PLATFORMS = ("xbox", "wii", "3ds", "psp", "psvita")
 MARK = "homelab-infra 45-broker-full-save-export"
-api = Path("/lsiopy/lib/python3.14/site-packages/webstation_broker/api.py")
+api = Path(sys.argv[1])
 anchor = '    sess["save_baseline"] = time.time()\n'
 patch = (
     f"    # {MARK}: whole save tree at exit on {', '.join(PLATFORMS)}\n"
     f'    sess["save_baseline"] = 0.0 if (((body.rom.platform if body.rom else None) or "").lower() '
     f"in {PLATFORMS!r}) else time.time()\n"
 )
+earlier = re.compile(rf"    # {re.escape(MARK)}: [^\n]*\n    sess\[\"save_baseline\"\] = 0\.0 if [^\n]*\n")
 try:
     src = api.read_text()
 except OSError as exc:
     print(f"[broker-full-save-export] cannot read {api}: {exc}; broker left as it is")
     raise SystemExit(0)
-if MARK in src:
+if patch in src:
     print("[broker-full-save-export] already patched")
+elif MARK in src:
+    if len(earlier.findall(src)) != 1:
+        print(f"[broker-full-save-export] an earlier patch is in {api} but not in the expected form; left as it is")
+    else:
+        api.write_text(earlier.sub(lambda _: patch, src))
+        print(f"[broker-full-save-export] re-patched: whole save tree at exit on {', '.join(PLATFORMS)}")
 elif src.count(anchor) != 1:
     print(f"[broker-full-save-export] expected line not found exactly once in {api}; broker left as it is")
 else:
