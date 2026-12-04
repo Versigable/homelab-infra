@@ -363,18 +363,20 @@ groups:
             battery, or re-pair it closer to the Zigbee stick.
 
       - alert: StormSensorQuiet
-        # Battery sensors report at least hourly; ZHA itself only gives up after 6h.
+        # Battery sensors report at least hourly, but the server-closet one drops off for
+        # 4-5h now and then and comes back alone (2026-12-04), so 12h (Firekube). A sensor
+        # that is really gone trips StormSensorUnavailable first (ZHA gives up after 6h).
         # Not leak sensors (label ending in -leak): their entity only updates on wet/dry, and
         # the Aqara's hourly check-in reaches ZHA's last_seen but no entity, so a dry one looks
         # quiet forever. StormSensorUnavailable covers them (ZHA's 6h timeout uses last_seen).
-        expr: (time() - max by (sensor) (storm_ha_sensor_last_report_timestamp_seconds{sensor!~".+-leak"})) > 4 * 3600
+        expr: (time() - max by (sensor) (storm_ha_sensor_last_report_timestamp_seconds{sensor!~".+-leak"})) > 12 * 3600
         for: 10m
         labels:
           severity: warning
           site: storm
           service: storm-ha
         annotations:
-          summary: "No reading for 4+ hours: {{ $labels.sensor }}"
+          summary: "No reading for 12+ hours: {{ $labels.sensor }}"
           description: |-
             The {{ $labels.sensor }} sensor last reported {{ $value | humanizeDuration }} ago.
             It has probably lost the Zigbee network; check the battery or re-pair it.
