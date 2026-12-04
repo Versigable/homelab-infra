@@ -17,7 +17,8 @@ set -euo pipefail
 # (Proton, alerts@ninjaprivacy.org; shared with Proxmox's `proxmox_alerting`
 # notification target), written as a 0400 file. appliance-versions.env.sops
 # holds pfSense's read-only pfrest key (user `monitoring`), a 0400 file for the
-# appliance-versions container.
+# appliance-versions container. It's optional: without it the deploy goes on and
+# the exporter reports its pfSense API check as failed.
 #
 # Usage:
 #   deploy.sh             — Deploy the monitoring stack
@@ -111,7 +112,6 @@ sudo -n /usr/bin/install --version >/dev/null 2>&1 || die "runner needs NOPASSWD
 [[ -f "${REPO_SOPS_ENV}" ]]  || die "missing encrypted env: ${REPO_SOPS_ENV}"
 [[ -f "${REPO_NTFY_SOPS_ENV}" ]] || die "missing encrypted env: ${REPO_NTFY_SOPS_ENV}"
 [[ -f "${REPO_LA_SOPS_ENV}" ]] || die "missing encrypted env: ${REPO_LA_SOPS_ENV}"
-[[ -f "${REPO_AV_SOPS_ENV}" ]] || die "missing encrypted env: ${REPO_AV_SOPS_ENV}"
 [[ -f "${REPO_SMTP_SOPS_ENV}" ]] || die "missing encrypted env: ${REPO_SMTP_SOPS_ENV}"
 [[ -f "${REPO_AMGR_TMPL}" ]] || die "missing alertmanager template: ${REPO_AMGR_TMPL}"
 [[ -d "${LIVE_HUB}" ]]       || die "missing live hub: ${LIVE_HUB} (run one-time bootstrap on the LXC)"
@@ -267,15 +267,22 @@ decrypt_and_render() {
     [[ -s "${tmp_smtp}" ]] || die "ALERT_SMTP_TOKEN missing in smtp.env.sops"
     sudo /usr/bin/install -m 0400 -o 65534 -g 65534 "${tmp_smtp}" "${LIVE_HUB}/secrets/alertmanager/smtp_password"
 
-    # appliance-versions: pfSense's read-only pfrest key (user `monitoring`), not in .env
+    # appliance-versions: pfSense's read-only pfrest key (user `monitoring`), not in .env.
+    # Optional, so the rest of the stack never waits on it: without the key the
+    # exporter still checks Netgate and pfrest, and reports
+    # appliance_check_success{source="pfsense-api"} 0.
     local tmp_av
     tmp_av="$(mktemp)"
     trap 'rm -f "${tmp_env}" "${tmp_amgr}" "${tmp_dc}" "${tmp_nt}" "${tmp_jf}" "${tmp_pg}" "${tmp_pgweb}" "${tmp_pgpw}" "${tmp_smtp}" "${tmp_av}"' EXIT
-    sops -d --input-type dotenv --output-type dotenv "${REPO_AV_SOPS_ENV}" \
-      | sed -n 's/^PFSENSE_MONITORING_KEY=//p' | tr -d '\n' > "${tmp_av}"
-    [[ -s "${tmp_av}" ]] || die "PFSENSE_MONITORING_KEY missing in appliance-versions.env.sops"
     sudo /usr/bin/install -d -m 0500 -o 65534 -g 65534 "${LIVE_HUB}/secrets/appliance-versions"
-    sudo /usr/bin/install -m 0400 -o 65534 -g 65534 "${tmp_av}" "${LIVE_HUB}/secrets/appliance-versions/pfsense_key"
+    if [[ -f "${REPO_AV_SOPS_ENV}" ]]; then
+      sops -d --input-type dotenv --output-type dotenv "${REPO_AV_SOPS_ENV}" \
+        | sed -n 's/^PFSENSE_MONITORING_KEY=//p' | tr -d '\n' > "${tmp_av}"
+      [[ -s "${tmp_av}" ]] || die "PFSENSE_MONITORING_KEY missing in appliance-versions.env.sops"
+      sudo /usr/bin/install -m 0400 -o 65534 -g 65534 "${tmp_av}" "${LIVE_HUB}/secrets/appliance-versions/pfsense_key"
+    else
+      log_warn "  ! no appliance-versions.env.sops yet: appliance-versions runs without its pfSense key"
+    fi
 
     # alertmanager.yml holds no secrets, only the storm alert address, which
     # stays out of the repo because it is mirrored to GitHub.
