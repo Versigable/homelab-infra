@@ -382,6 +382,20 @@ for mk64 in "Mario Kart 64 (USA)" "Mario Kart 64 (USA) (LodgeNet)" "Mario Kart 6
     "Mario Kart 64 (Europe) (Rev 1)" "Mario Kart 64 (Japan)" "Mario Kart 64 (Japan) (Rev 1)"; do
   seed /seed/retroarch-n64-mario-kart-64.rmp "$RA_REMAPS/$mk64.rmp"
 done
+
+# Naomi and Atomiswave light-gun games (Flycast). With a pad on port 1, Flycast aims the
+# gun with the left stick and the mouse does nothing. Per game, a remap makes port 1
+# Flycast's "Light Gun" device, so the mouse is the gun. RetroArch on Wayland reads the
+# gun's buttons from the mouse alone, whatever is bound (see the .rmp): left = trigger,
+# right = Start, both = Coin, a shot outside the picture = reload. Player 2 stays a pad.
+# The sets are the library's games that Flycast itself sets up as light-gun or
+# touch-screen games (maple_jvs.cpp, maple_cfg.cpp); a CHD game's content is
+# <set>/<set>.zip, so its name is the set's too. Missing files only, as above.
+RA_FLYCAST_REMAPS=/config/.config/retroarch/config/remaps/Flycast
+for gun in confmiss deathcox hotd2 lupinsho manicpnc mazan mok ninjaslt \
+    claychal rangrmsn sprtshot xtrmhnt2 xtrmhunt; do
+  seed /seed/retroarch-flycast-lightgun.rmp "$RA_FLYCAST_REMAPS/$gun.rmp"
+done
 # RetroArch rewrites the active remap file when a game closes (remap_save_on_exit
 # defaults to true), so one player's in-game remap would become everyone's default on
 # that webstation. Saving from Manage Remap Files still works. A "true" already in the

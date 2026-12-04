@@ -1,0 +1,10 @@
+# Naomi and Atomiswave light-gun games (Flycast), installed under each game's set name
+# in config/remaps/Flycast/ (50-seed-emulators). The broker gives every RetroArch port a
+# pad, and with a pad Flycast aims the gun with the left stick, so the mouse does nothing.
+# Port 1 as Flycast's "Light Gun" device (RETRO_DEVICE_LIGHTGUN, 4) makes the mouse the
+# gun. RetroArch's Wayland input driver ignores light-gun binds and reports the mouse
+# directly (input/drivers/wayland_input.c): left button = trigger, right = Start, left
+# and right together = Coin (it presses Start too), middle = reload, and a shot outside
+# the game's picture is off-screen, which these games also take as reload. Player 2
+# stays a pad and aims with the left stick.
+input_libretro_device_p1 = "4"
