@@ -1,0 +1,101 @@
+#!/usr/bin/with-contenv bash
+# Runs as root on every container start (LinuxServer custom-cont-init.d), before
+# svc-broker starts. Adds a PS Vita launcher (Vita3K) to the romm-broker, in the container
+# layer (MetaVersig, 2026-12-03: "let's move onto PS Vita"). The image ships no Vita
+# emulator, so both pieces are ours:
+#
+#   - the launcher, seed/broker-vita3k.py, copied into webstation_broker/emulators/ and
+#     registered as `vita3k` in its REGISTRY (emulators/__init__.py);
+#   - Vita3K itself, which is NOT in this repo: an official build, unpacked from its
+#     AppImage and staged per station into /config/vita3k/<build>/ with /config/vita3k/current
+#     pointing at it, plus Sony's firmware and font packages installed into Vita3K's data root
+#     (staging script: see config/webstation/README.md, "PS Vita"). This script only reports
+#     whether they are there.
+#
+# The launcher boots installed, decrypted Vita apps straight from the read-only library
+# (roms/psvita/<Game>/), linking ux0/app/<TITLEID> to them, so nothing is copied per station.
+# Saves are ux0/user/00/savedata, cleared before every restore; 45-broker-full-save-export
+# ships the whole tree at exit. RomM routes psvita here with `psvita: vita3k` in its
+# config.yml.
+#
+# Idempotent: an unchanged module and an already registered launcher are left alone; a
+# changed module is replaced (a restart keeps the container layer). If the registry's
+# anchor lines aren't there (a new image), nothing is registered and it says so; if the
+# module or the registry doesn't compile, the old file is put back.
+# Optional $1: the emulators package dir, $2: the launcher source (for testing on copies).
+
+/lsiopy/bin/python3 -I - "${1:-/lsiopy/lib/python3.14/site-packages/webstation_broker/emulators}" \
+  "${2:-/seed/broker-vita3k.py}" <<'PY'
+import os
+import py_compile
+import sys
+import tempfile
+from pathlib import Path
+
+TAG = "[vita3k]"
+MARK = "homelab-infra 54-vita3k"
+pkg, src = Path(sys.argv[1]), Path(sys.argv[2])
+init, dest = pkg / "__init__.py", pkg / "vita3k.py"
+
+
+def put(path, data):
+    """Write `data` to `path` atomically, mode 0644, and compile it; on a compile error restore."""
+    old = path.read_bytes() if path.exists() else None
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, path)
+    try:
+        # The broker runs as abc and can't write the root-owned .pyc itself.
+        py_compile.compile(str(path), doraise=True)
+        return True
+    except Exception as exc:
+        if old is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.write_bytes(old)
+            py_compile.compile(str(path))
+        print(f"{TAG} {path.name} did not compile ({exc}); put the old one back")
+        return False
+
+
+try:
+    module = src.read_bytes()
+    registry = init.read_text(encoding="utf-8")
+except OSError as exc:
+    print(f"{TAG} cannot read {exc.filename}: {exc.strerror}; broker left as it is")
+    raise SystemExit(0)
+
+if dest.exists() and dest.read_bytes() == module:
+    print(f"{TAG} launcher already current")
+elif not put(dest, module):
+    raise SystemExit(0)
+else:
+    print(f"{TAG} launcher installed: {dest}")
+
+imp_anchor = "from .xenia import Xenia\n"
+reg_anchor = '    "desktop": Desktop,\n'
+imp = f"from .vita3k import Vita3k  # {MARK}\n"
+reg = f'    "vita3k": Vita3k,  # {MARK}\n'
+if imp in registry and reg in registry:
+    print(f"{TAG} registered already")
+elif MARK in registry or registry.count(imp_anchor) != 1 or registry.count(reg_anchor) != 1:
+    print(f"{TAG} registry lines not where expected in {init}; vita3k NOT registered")
+elif put(init, registry.replace(imp_anchor, imp_anchor + imp).replace(reg_anchor, reg + reg_anchor).encode()):
+    print(f"{TAG} registered as vita3k")
+PY
+
+# What the launcher needs from this station's /config (staged by hand, see the header).
+cfg="${3:-/config}"
+if [[ -x $cfg/vita3k/current/AppRun ]]; then
+  echo "[vita3k] Vita3K staged: $(readlink -f "$cfg/vita3k/current")"
+else
+  echo "[vita3k] Vita3K is not staged ($cfg/vita3k/current/AppRun); psvita launches fail until it is"
+fi
+if [[ -d $cfg/.local/share/Vita3K/Vita3K/vs0 && -d $cfg/.local/share/Vita3K/Vita3K/sa0 ]]; then
+  echo "[vita3k] firmware and fonts installed"
+else
+  echo "[vita3k] firmware or fonts missing in $cfg/.local/share/Vita3K/Vita3K; some games need them"
+fi
+exit 0
