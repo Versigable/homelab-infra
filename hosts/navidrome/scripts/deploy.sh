@@ -36,7 +36,7 @@ SERVICE_USER="navidrome"
 LIVE_HUB="/home/navidrome/navidrome-hub"
 LIVE_COMPOSE_DIR="${LIVE_HUB}/compose"
 LIVE_DATA_DIR="${LIVE_HUB}/data"
-MUSIC_DIRS=("/srv/kannis-music" "/srv/firekube-music")
+MUSIC_DIRS=("/srv/kannis-music" "/srv/firekube-music" "/srv/amber-music")
 ND_URL="http://127.0.0.1:4533"
 
 REPO_COMPOSE="${REPO_DIR}/hosts/navidrome/compose/navidrome.yml"

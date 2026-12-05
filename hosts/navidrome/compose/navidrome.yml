@@ -48,4 +48,6 @@ services:
       # Firekube's music (Liberry/media/Daves Music), the same way. A second Navidrome library, added once by
       # the admin in the web UI (Settings -> Libraries, path /firekube-music).
       - /srv/firekube-music:/firekube-music:ro
+      # Amber's music (Liberry/media/Ambers Music), a third library (path /amber-music).
+      - /srv/amber-music:/amber-music:ro
     restart: unless-stopped
