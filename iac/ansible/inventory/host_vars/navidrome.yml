@@ -16,6 +16,11 @@ lxc_node_nfs_mounts:
   - src: "10.0.1.7:/mnt/Liberry/media/Daves Music"
     path: /mnt/firekube-music
     ro: true
+  # Amber's music (2026-12-04): the "Ambers Music" folder of Liberry/media, loaded from jf like
+  # Daves Music. Read-only here for the same reason.
+  - src: "10.0.1.7:/mnt/Liberry/media/Ambers Music"
+    path: /mnt/amber-music
+    ro: true
 # shared=1: the same NFS path exists on every node, so the LXC can migrate (as Nextcloud).
 lxc_bind_mounts:
   - id: mp0
@@ -26,9 +31,14 @@ lxc_bind_mounts:
     host_path: /mnt/firekube-music
     guest_path: /srv/firekube-music
     options: shared=1,ro=1
+  - id: mp2
+    host_path: /mnt/amber-music
+    guest_path: /srv/amber-music
+    options: shared=1,ro=1
 # The pre-start hookscript waits for these before the container may start.
 lxc_wait_mounts:
   - /mnt/kannis-music
   - /mnt/firekube-music
+  - /mnt/amber-music
 
 service_layout_name: navidrome
